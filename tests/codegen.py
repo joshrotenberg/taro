@@ -191,6 +191,18 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["3", "nil", "false", "no", "case", "matched"])
 
+    def test_operator_arity(self):
+        # Chained comparisons and one-operand arithmetic check strictly (#59).
+        target = self.compile("""
+            (fn between [lo: number x: number hi: number] -> boolean (< lo x hi))
+            (fn next-n [n: number] -> number (+ n 1))
+            (fn ordered [a: number b: number] -> boolean (<= a (next-n a) (next-n b)))
+            (print (between 1 2 3) (between 1 5 3) (ordered 1 2) (+ 5) (/ 4) (+) (.. "x"))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(),
+                         ["true", "false", "true", "5", "0.25", "0", "x"])
+
     def test_comprehensions(self):
         # Luau infers the collected types, so strict analysis checks their uses (#33).
         target = self.compile("""

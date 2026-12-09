@@ -103,7 +103,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 
 | Fennel | Status | Taro |
 | --- | --- | --- |
-| Arithmetic, comparison, `and`, `or`, `not`, `..` | Same | `//` floor division |
+| Arithmetic, comparison, `and`, `or`, `not`, `..` | Same | `//` floor division. `(+)`, `(+ x)`, `(< a b c)` and other operand counts as in Fennel |
 | `not=` | Same | Also `~=` |
 | `(length x)` | Same | Also `(# x)` |
 | `lshift`, `rshift`, `band`, `bor`, `bxor`, `bnot` | No | `bit32` library |
@@ -112,7 +112,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `icollect`, `collect`, `fcollect` | Same | `&into` and `&until` supported. Compiled to loops over temporaries |
 | `accumulate`, `faccumulate` | Same | One accumulator only; Fennel also allows `(a b)` |
 | `(values a b)` | Same | |
-| `(: obj :method args)` | Same | |
+| `(: obj :method args)` | Same | Also a computed method name, `(: obj name)` |
 | `(:: value Type)` casts | Taro only | |
 
 ## Threading and other macros

@@ -71,6 +71,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(?. data :items 1)` | Like `.`, but gives `nil` when the table or any value along the way is `nil`. Each level is tested against `nil`, so Luau narrows it |
 | `(table.concat xs ", ")` | Call a Luau function |
 | `(s:upper)`, `(: s :upper)` | Method call |
+| `(: obj name x)`, `(: obj :my-method)` | Method call by a computed or non-identifier name: `obj[name](obj, x)`, with `obj` evaluated once. Strict Luau types such a call only on tables whose type allows the key |
 | `(fn M.add [a b] ...)`, `(fn M:get [] self.n)` | Define a table field or method (`self` is implicit) |
 | `(-> x (f a) g)` | Insert the previous result as the first argument, giving `(g (f x a))` |
 | `(->> x (f a) g)` | Insert the previous result as the last argument, giving `(g (f a x))` |
@@ -163,6 +164,15 @@ A name keeps an encoded form, `__taro_` and the hex of its bytes, when its reada
 Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern with a separate colon: `(fn len [{: x : y}: Point] ...)`. A pattern compiles to a temporary local followed by one `local` per name, so it adds no function calls.
 
 Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, runs as statements before the enclosing statement and leaves its value in a temporary; see [Statement forms in expressions](#statement-forms-in-expressions). A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`. Fennel's names `not=` and `length` mean `~=` and `#`. `(comment ...)` compiles to no code, and its value is `nil`.
+
+| Form | Result |
+| --- | --- |
+| `(+)`, `(*)`, `(..)`, `(and)`, `(or)` | `0`, `1`, `""`, `true`, `false` |
+| `(+ x)`, `(* x)`, `(.. x)`, `(and x)`, `(or x)` | `x` |
+| `(- x)`, `(/ x)` | `-x`, `1 / x` |
+| `(< a b c)`, `(= a b c)`, `(not= a b c)` | `a < b and b < c`, and so on: a chain of comparisons that stops at the first one that fails |
+
+A comparison chain evaluates each operand once, in order: a middle operand that is not a name or a literal is bound to a local first, along with the operands before it. `-`, `/`, `//`, `%`, `^` and the comparisons need at least the operands shown.
 
 ## Statement forms in expressions
 
