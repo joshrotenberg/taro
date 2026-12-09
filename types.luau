@@ -42,8 +42,18 @@ local function emit(node: Node, path: string): string
 				return fail(at, "record type expects field/type pairs")
 			end
 			local fields: {string}, seen: {[string]: boolean} = {}, {}
+			local indexed = false
 			for i = 1, #items, 2 do
 				local key = items[i]
+				-- A one-element vector key declares the indexer, as in {[string] number}.
+				if key.kind == "vector" then
+					if #key.items ~= 1 or indexed then
+						return fail(key, "record type allows one indexer such as [string]")
+					end
+					indexed = true
+					table.insert(fields, "[" .. visit(key.items[1]) .. "]: " .. visit(items[i + 1]))
+					continue
+				end
 				local name = key.value:match("^:([A-Za-z_][A-Za-z_0-9%-]*)$")
 				if key.kind ~= "symbol" or not name then
 					return fail(key, "expected a record field such as :name")

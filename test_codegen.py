@@ -64,11 +64,43 @@ class CodegenTests(unittest.TestCase):
         run("luau-analyze", target)
         self.assertEqual(run("luau", target).stdout.split(), ["ok", "42"])
 
+    def test_imperative_forms(self):
+        target = self.compile("""
+            (type-alias Counter {:count number})
+            (local Counter {})
+            (fn Counter.new [] -> Counter {:count 0})
+            (fn Counter.bump [c: Counter by: number] (set c.count (+ c.count by)))
+            (fn @native total [xs: [number]] -> number
+              (var sum 0)
+              (each [_ x xs] (set sum (+ sum x)))
+              (for [i: number 1 3] (set sum (* sum i)))
+              (while (> sum 100) (set sum (- sum 100)))
+              sum)
+            (fn sign [n: number] -> string (if (< n 0) :neg (= n 0) :zero :pos))
+            (let [c (Counter.new)]
+              (each [k: string v: number (:: {:a 1 :b 2} {[string] number})] (Counter.bump c v))
+              (when (> c.count 0) (print (sign c.count) (: "ok" :upper)))
+              (print c.count (total [3 4 5])))
+        """)
+        code = target.read_text()
+        self.assertNotIn("function()", code)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["pos", "OK", "3", "72"])
+
+    def test_examples(self):
+        for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
+            with self.subTest(example=name):
+                target = self.compile((ROOT / "examples" / f"{name}.taro").read_text())
+                run("luau-analyze", target)
+                self.assertEqual(run("luau", "--codegen", target).stdout, expected)
+
     def test_type_errors(self):
         for program in [
             '(local x: number "wrong") x',
             '(fn f [] -> number "wrong") (f)',
             '(fn square [x: number] -> number (* x x)) (square "wrong")',
+            '(var n: number 0) (set n "wrong") n',
+            '(each [i: string x (ipairs [1 2])] (print i x))',
         ]:
             with self.subTest(program=program):
                 target = self.compile(program)

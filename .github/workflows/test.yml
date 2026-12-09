@@ -1,0 +1,28 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      LUNE_VERSION: 0.10.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Luau and Lune
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -sSL -o luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip
+          unzip -q luau.zip -d "$HOME/bin"
+          curl -sSL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip"
+          unzip -q lune.zip -d "$HOME/bin"
+          chmod +x "$HOME/bin"/*
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Analyze compiler
+        run: luau-analyze taro.luau reader.luau types.luau
+      - name: Unit tests
+        run: luau tests.luau
+      - name: Codegen tests
+        run: python3 test_codegen.py

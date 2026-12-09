@@ -1,0 +1,23 @@
+; Count words with mutable locals, loops and method calls.
+(type-alias Counts {[string] number})
+
+(local Words {})
+
+(fn Words.count [text: string] -> Counts
+  (local counts: Counts {})
+  (each [word (text:gmatch "%a+")]
+    (local key (word:lower))
+    (set (. counts key) (+ (or (. counts key) 0) 1)))
+  counts)
+
+(fn Words.top [counts: Counts] -> string
+  (var best "")
+  (var most 0)
+  (each [word: string n: number counts]
+    (when (or (> n most) (and (= n most) (< word best)))
+      (set best word)
+      (set most n)))
+  best)
+
+(let [counts (Words.count "the cat and the hat and the bat")]
+  (print (string.format "top = %s (%d)" (Words.top counts) (. counts (Words.top counts)))))
