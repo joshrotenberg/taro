@@ -79,7 +79,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 
 | Fennel | Status | Taro |
 | --- | --- | --- |
-| `case` | Same | Compiles to `if` statements; clauses share leading tests |
+| `case` | Same | Compiles to `if` statements; clauses share leading tests. In a function whose declared result type rules out `nil`, no match raises an error instead of giving `nil` |
 | `match` (pins existing locals) | Same | |
 | `(where pattern guard ...)` | Same | |
 | `(or p1 p2)` patterns | Same | At any depth |
