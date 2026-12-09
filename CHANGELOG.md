@@ -12,6 +12,7 @@
 
 ### Added
 
+- `tests/docs.luau` checks the examples in `docs/reference.md` and `README.md` against the compiler, and runs in CI. ([#14](https://github.com/joshrotenberg/taro/issues/14))
 - Macros: `(macro name [params] body)`, quasiquote `` ` ``, unquote `,`, `,@`, quote `'`, auto-gensym `name#`, `gensym`, `sym`, `list`, `assert-compile`, and `(import-macros :./file)`. ([#5](https://github.com/joshrotenberg/taro/issues/5))
 - `(or ...)` alternatives in `case` and `match` patterns, at any depth. ([#17](https://github.com/joshrotenberg/taro/issues/17))
 - Modules: `lune run cli.luau build src -o out` compiles a directory tree, `check` accepts a directory and follows relative requires, `(export-type Name T)` emits `export type`, and type names can be qualified by a module local, such as `item.Item`. ([#10](https://github.com/joshrotenberg/taro/issues/10))
