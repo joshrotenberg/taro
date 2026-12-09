@@ -398,6 +398,9 @@ local grouped = taro.compile("(fn f [x] (case x {:kind :a : r} r {:kind :b : w} 
 assert(select(2, grouped:gsub("type%(x%) == \"table\"", "")) == 1)
 -- A name used only by the guard is not bound to a local.
 assert(not taro.compile("(fn f [x] (case x (where [a b] (= a b)) :same _ :other))"):find("local a", 1, true))
+-- String keys that are identifiers use the name = v form (#31).
+assert(taro.compile('(local t {:a 1 "b" 2 "c d" 3 :end 4 1 5})'):find('{a = 1, b = 2, ["c d"] = 3, ["end"] = 4, [1] = 5}', 1, true))
+check('(local t {:a 1 "c d" 3 :end 4 1 5}) (.. t.a (. t "c d") (. t :end) (. t 1))', "1345")
 rejects("(case)", "case expects a value and pattern/body pairs")
 rejects("(case 1 2)", "case expects a body after each pattern")
 rejects("(case 1 [a & b c] 1)", "& expects one rest pattern at the end")

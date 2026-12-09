@@ -58,7 +58,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(each [k v (pairs t)] body ...)` | Generic loop. The last item is the iterator; a plain table uses Luau's generalized iteration |
 | `(break)`, `(continue)` | Leave the loop, or skip to its next iteration |
 | `(for [i 1 10 &until (> i n)] ...)`, `(each [k v t &until done] ...)` | Stop the loop before the body when the condition is truthy |
-| `[10 20]`, `{:name "Taro"}` | One-based arrays and tables, with `:name` denoting the string `"name"` |
+| `[10 20]`, `{:name "Taro"}` | One-based arrays and tables, with `:name` denoting the string `"name"`. A string key that is a Luau identifier compiles to `{name = "Taro"}`, others to `{["full name"] = "Taro"}` |
 | `(. data :items 1)`, `data.items` | Index a table. Each extra key indexes the previous result |
 | `(table.concat xs ", ")` | Call a Luau function |
 | `(s:upper)`, `(: s :upper)` | Method call |
