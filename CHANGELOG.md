@@ -5,10 +5,11 @@
 ### Changed
 
 - A call in tail position now returns all of its results (`return f(x)` instead of `return (f(x))`), so functions can pass on multiple values.
-- `values`, `case` and `match` are reserved forms and can no longer be used as local names.
+- `values`, `case`, `match`, `break` and `continue` are reserved forms and can no longer be used as local names.
 
 ### Added
 
+- Loop control: `(break)`, `(continue)` and `&until cond` in `for` and `each` binding vectors. ([#13](https://github.com/joshrotenberg/taro/issues/13))
 - `lune run cli.luau check file.taro` reports `luau-analyze` diagnostics at `.taro` lines and columns. The compiler API adds `compileWithMap` and `locate`. ([#8](https://github.com/joshrotenberg/taro/issues/8))
 - Number literals: hexadecimal `0xff`, binary `0b1010` and `_` digit separators. ([#6](https://github.com/joshrotenberg/taro/issues/6))
 - String escapes: `\xNN`, `\ddd`, `\u{XXXX}`, `\z`, `\a`, `\b`, `\f`, `\v`, `\'` and backslash-newline. ([#7](https://github.com/joshrotenberg/taro/issues/7))

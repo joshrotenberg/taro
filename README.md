@@ -79,7 +79,6 @@ Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). The [
 | Issue | Topic |
 | --- | --- |
 | [#10](https://github.com/joshrotenberg/taro/issues/10) | Multi-file builds and `require` |
-| [#13](https://github.com/joshrotenberg/taro/issues/13) | `break`, `continue`, `&until` |
 
 Later: macros ([#5](https://github.com/joshrotenberg/taro/issues/5)), closure-free expression codegen ([#9](https://github.com/joshrotenberg/taro/issues/9)), CLI and binary releases ([#11](https://github.com/joshrotenberg/taro/issues/11)), editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
 

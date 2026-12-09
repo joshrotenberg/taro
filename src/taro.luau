@@ -19,7 +19,7 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each case match values native type-alias not # . :: -> :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each break continue case match values native type-alias not # . :: -> :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -30,6 +30,9 @@ end
 local isIdentifier = Types.identifier
 -- The binding for `...` in a vararg function or at the top of a module.
 local varargs: Binding = { target = "...", mutable = false }
+-- An Env entry that no symbol can name, present while compiling a loop body in the same function.
+local loopKey = "(loop)"
+local inLoop: Binding = { target = "", mutable = false }
 
 local escapes: {[string]: string} = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
@@ -177,6 +180,9 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 	local function body(items: {Node}, start: number, env: Env, tail: boolean): string
 		local lines: {string} = {}
 		for i = start, #items do
+			if i < #items and (isForm(items[i], "break") or isForm(items[i], "continue")) then
+				fail(items[i + 1], "unreachable form after (" .. items[i].items[1].value .. ")")
+			end
 			local code = statement(items[i], env, tail and i == #items)
 			if code ~= "" then
 				table.insert(lines, mark(items[i]) .. code)
@@ -416,6 +422,7 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		local scope = table.clone(env)
 		-- Each function decides for itself whether `...` is in scope.
 		scope["..."] = nil
+		scope[loopKey] = nil
 		if method then
 			scope.self = { target = "self", mutable = false }
 		end
@@ -879,16 +886,38 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		return statementText(setTarget(target, env) .. " = " .. value)
 	end
 
-	local function loopSpec(node: Node, name: string): Node
+	-- The binding vector without a trailing `&until condition`, and that condition.
+	local function loopSpec(node: Node, name: string): (Node, Node?)
 		local spec = node.items[2]
 		if not spec or spec.kind ~= "vector" then
-			return fail(node, name .. " expects a binding vector")
+			fail(node, name .. " expects a binding vector")
 		end
-		return spec
+		assert(spec)
+		for i, item in spec.items do
+			if token(item, "&until") then
+				if i ~= #spec.items - 1 then
+					fail(item, "&until expects one condition at the end of the binding vector")
+				end
+				local copy = table.clone(spec)
+				copy.items = table.move(spec.items, 1, i - 1, 1, {})
+				return copy, spec.items[i + 1]
+			end
+		end
+		return spec, nil
+	end
+
+	-- A loop body: `prelude` binds destructured names, then `until` can stop the loop.
+	local function loopBody(node: Node, scope: Env, prelude: {string}, condition: Node?): string
+		scope[loopKey] = inLoop
+		local lines = table.clone(prelude)
+		if condition then
+			table.insert(lines, "if " .. emit(condition, scope) .. " then\n\tbreak\nend")
+		end
+		return withPrelude(lines, body(node.items, 3, scope, false))
 	end
 
 	local function forStatement(node: Node, env: Env): string
-		local spec = loopSpec(node, "for")
+		local spec, condition = loopSpec(node, "for")
 		if not spec.items[1] then
 			fail(spec, "for expects [name start stop step?]")
 		end
@@ -904,11 +933,11 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		local scope = table.clone(env)
 		local name = bind(id, scope, false)
 		return block("for " .. name .. annotation .. " = " .. table.concat(bounds, ", ") .. " do",
-			body(node.items, 3, scope, false))
+			loopBody(node, scope, {}, condition))
 	end
 
 	local function eachStatement(node: Node, env: Env): string
-		local spec = loopSpec(node, "each")
+		local spec, condition = loopSpec(node, "each")
 		local count = #spec.items
 		local entries: {{name: Node, annotation: string}} = {}
 		local i = 1
@@ -942,7 +971,7 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			table.insert(names, target .. entry.annotation)
 		end
 		return block("for " .. table.concat(names, ", ") .. " in " .. iterator .. " do",
-			withPrelude(prelude, body(node.items, 3, scope, false)))
+			loopBody(node, scope, prelude, condition))
 	end
 
 	-- Declare (fn name ...), (fn t.name ...) or (fn t:name ...) in the current block.
@@ -1021,7 +1050,14 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			if #node.items < 2 then
 				fail(node, "while expects a condition")
 			end
-			return finish(block("while " .. emit(node.items[2], env) .. " do", body(node.items, 3, table.clone(env), false)), "nil")
+			return finish(block("while " .. emit(node.items[2], env) .. " do", loopBody(node, table.clone(env), {}, nil)), "nil")
+		elseif op == "break" or op == "continue" then
+			if #node.items ~= 1 then
+				fail(node, "(" .. op .. ") takes no arguments")
+			elseif not env[loopKey] then
+				fail(node, "(" .. op .. ") must be inside a while, for or each body in the same function")
+			end
+			return op
 		elseif op == "for" then
 			return finish(forStatement(node, env), "nil")
 		elseif op == "each" then
@@ -1079,7 +1115,9 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			return ifExpression(node, env)
 		elseif op == "fn" then
 			if fnName(node) then
-				local declaration = body({node}, 1, table.clone(env), true)
+				local scope = table.clone(env)
+				scope[loopKey] = nil
+				local declaration = body({node}, 1, scope, true)
 				return immediate(declaration, env)
 			end
 			return "(" .. fn(node, env, "function", "", false, false) .. ")"
@@ -1089,7 +1127,10 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			end
 			return "(" .. emit(items[2], env) .. " :: " .. Types.emit(items[3], path) .. ")"
 		elseif blockForms[op] then
-			return immediate(statement(node, env, true), env)
+			-- A wrapper is a separate function, so break and continue cannot reach an outer loop.
+			local scope = table.clone(env)
+			scope[loopKey] = nil
+			return immediate(statement(node, scope, true), env)
 		elseif op == "." then
 			if #items < 3 then
 				fail(node, ". expects a table and at least one key")
@@ -1108,6 +1149,8 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			fail(node, op .. " requires a body position")
 		elseif op == "native" then
 			fail(node, "(native) must be the first form in the file")
+		elseif op == "break" or op == "continue" then
+			fail(node, "(" .. op .. ") must be a statement, not part of an expression")
 		elseif op == "->" then
 			return emit(threaded(node), env)
 		elseif infix[op] or op == "not" or op == "#" then
