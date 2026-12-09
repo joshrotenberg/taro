@@ -36,7 +36,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | `[1 2]` tables, `{:k v}` | Same | |
 | `{: x : y}` shorthand in table literals | Same | |
 | Hexadecimal and `_` in numbers | Same | Also `0b1010` binary |
-| `.inf`, `-.inf`, `.nan` | No | `math.huge`, `-math.huge`, `0/0` |
+| `.inf`, `-.inf`, `.nan` | Same | Compile to `math.huge`, `(-math.huge)`, `(0 / 0)` |
 | String escapes | Same | Luau escapes: `\u{...}`, `\z`, `\xNN`, `\ddd` |
 | Names with `-`, `?` and `!` | Same | Luau names: `make-xs` is `make_xs`, `empty?` is `empty_p`, `go!` is `go_bang`. Fennel writes `empty_3f` and `go_21` |
 | `a.b.c` symbol indexing | Same | |

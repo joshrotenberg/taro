@@ -35,6 +35,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 
 ### Added
 
+- Number literals `.inf`, `-.inf` and `.nan` for infinity and NaN, as in Fennel. Macros can return these values, and `view` prints them with the same names. ([#73](https://github.com/joshrotenberg/taro/issues/73))
 - Fennel's `import-macros` bindings: `(import-macros {: unless :swap! swap} :./control)` imports only the named macros, optionally renamed, `(import-macros c :./control)` makes `(c.unless ...)` expand, and one form can take several binding and path pairs. ([#72](https://github.com/joshrotenberg/taro/issues/72))
 - `accumulate` and `faccumulate` take several accumulators as a list, `(accumulate [(lo hi) (values 0 0) ...] (values ...))`, and give them all in tail position and to a multiple binding. ([#71](https://github.com/joshrotenberg/taro/issues/71))
 - `{: x}` in a table literal is shorthand for `{:x x}`, as in Fennel and in patterns. ([#70](https://github.com/joshrotenberg/taro/issues/70))

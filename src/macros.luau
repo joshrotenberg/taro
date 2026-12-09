@@ -91,7 +91,10 @@ local function view(x: any, seen: {[any]: boolean}?): string
 		return open .. table.concat(parts, " ") .. close
 	elseif type(x) == "string" then
 		return viewString(x)
-	elseif type(x) == "number" or type(x) == "boolean" or x == nil then
+	elseif type(x) == "number" then
+		-- Infinity and NaN in the spelling the reader accepts.
+		return if x ~= x then ".nan" elseif x == math.huge then ".inf" elseif x == -math.huge then "-.inf" else tostring(x)
+	elseif type(x) == "boolean" or x == nil then
 		return tostring(x)
 	elseif type(x) ~= "table" then
 		return "#<" .. typeof(x) .. ">"
@@ -142,8 +145,10 @@ local function helpers(session: Session, scope: {[string]: any}?): {any}
 		if isNode(v) then
 			return v
 		elseif type(v) == "number" then
-			if v ~= v or v == math.huge or v == -math.huge then
-				error("cannot turn " .. tostring(v) .. " into a number literal", 0)
+			if v ~= v then
+				return at("number", ".nan")
+			elseif v == math.huge or v == -math.huge then
+				return at("number", if v > 0 then ".inf" else "-.inf")
 			end
 			return at("number", tostring(v))
 		elseif type(v) == "string" then

@@ -118,9 +118,10 @@ local function area(w: number, h: number): number
 | Binary | `0b1010`, `0B1111_0000` |
 | String | `"text"`, with the escapes below |
 | Keyword | `:name`, the string `"name"` |
+| Infinity, NaN | `.inf`, `-.inf`, `.nan` |
 | Other | `true`, `false`, `nil` |
 
-As in Luau, `_` can appear among a number's digits, and the literal is emitted as written.
+As in Luau, `_` can appear among a number's digits, and the literal is emitted as written. `.inf`, `-.inf` and `.nan` are Fennel's names for infinity and NaN, and compile to `math.huge`, `(-math.huge)` and `(0 / 0)`. NaN never equals itself, so a `.nan` pattern in `case` never matches. `view` in a macro prints these values with the same names.
 
 | Escape | Meaning |
 | --- | --- |

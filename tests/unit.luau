@@ -859,6 +859,20 @@ rejects("0x1.8", "invalid number 0x1.8")
 rejects("1.5e", "invalid number 1.5e")
 rejects("1..2", "invalid number 1..2")
 rejects("(+ 1 2x)", "case.taro:1:6: invalid number 2x")
+-- Infinity and NaN (#73).
+check(".inf", math.huge)
+check("-.inf", -math.huge)
+check("(let [n .nan] (~= n n))", true)
+check("(let [n -.nan] (~= n n))", true)
+check("(- .inf)", -math.huge)
+check("(fn f [x] (case x .inf :big -.inf :small _ :other)) (.. (f (/ 1 0)) (f (/ -1 0)) (f 1))", "bigsmallother")
+check("(. {.inf :top} (/ 1 0))", "top")
+emits("(local t [.inf -.inf .nan -.nan])", "{math.huge, (-math.huge), (0 / 0), (-(0 / 0))}")
+-- A macro can give infinity and NaN, which become these literals.
+check("(macro big [] (/ 1 0)) (macro none [] (/ 0 0)) (let [n (none)] (and (= (big) .inf) (~= n n)))", true)
+check("(macro m [] (view [(/ 1 0) (/ -1 0)])) (m)", "[.inf -.inf]")
+-- Other names that start with a dot are still names.
+rejects("(local .infinity 1)", "expected a binding name")
 -- String escapes
 check([["\x41\x62"]], "Ab")
 check([["\65\066\0671"]], "ABC1")
