@@ -121,13 +121,14 @@ A call used as an argument still produces one value, so `(g (select 2 ...))` pas
 
 ## Multiple values
 
+<!-- doctest: (var a 1) (var b 2) -->
 | Taro | Luau |
 | --- | --- |
 | `(values a b)` in tail position | `return a, b` |
 | `(values)` in tail position | `return` |
 | `(f x)` in tail position | `return f(x)`, with every result |
 | `(local (q r) (divmod 7 2))` | `local q, r = divmod(7, 2)` |
-| `(let [(ok err) (pcall f)] ...)`, `(var (a b) ...)` | The same, in `let` or as mutable names |
+| `(let [(ok err) (pcall f)] ...)`, `(var (a b) ...)` | The same, in a let or as mutable names |
 | `(set (a b) (values b a))` | `a, b = b, a` |
 | `(local (_ second) (f))` | `_` takes a position without binding it |
 | `(local (ok [x y]: [number]) (pcall f))` | Items can be patterns and take types |
@@ -211,7 +212,7 @@ M
 | Taro | Luau |
 | --- | --- |
 | `(require :./item)` | `require("./item")` |
-| `(export-type Item {...})` | `export type Item = {...}` |
+| `(export-type Item {:name string})` | `export type Item = {name: string}` |
 | `item.Item`, `(of item.Box number)` | `item.Item`, `item.Box<number>` |
 
 A `require` call compiles without the surrounding parentheses that other calls get, because `luau-analyze` only sees a module's exported types through a bare `require("path")`. The local that holds a module must be a Luau identifier for its types to be named, such as `item.Item`. In an `init.taro` module, `./` names siblings of its directory and `@self/` names files inside it, as with `init.luau`.
@@ -246,6 +247,9 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 A macro is a function that runs at compile time. It receives its arguments as unevaluated forms and returns the form to compile in place of the call.
 
 ```clojure
+(var x 1)
+(var y 2)
+
 (macro unless [test ...]
   `(when (not ,test) ,@...))
 
@@ -255,6 +259,7 @@ A macro is a function that runs at compile time. It receives its arguments as un
      (set ,b tmp#)))
 
 (unless (> x 100) (swap! x y))
+(print x y)
 ```
 
 compiles to:

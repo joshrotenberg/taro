@@ -76,10 +76,10 @@ Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `w
 | Taro | Luau |
 | --- | --- |
 | `(fn add [a: number b: number] -> number (+ a b))` | `local function add(a: number, b: number): number` |
-| `(let [[a b] pair] ...)` | `local a = pair[1]` ... |
+| `(let [[a b] pair] ...)` | `local __taro_tmp1 = pair`, `local a = __taro_tmp1[1]` |
 | `(each [k v (pairs t)] ...)` | `for k, v in pairs(t) do ... end` |
 | `(s:upper)` | `s:upper()` |
-| `(fn M.new [] ...)` | `function M.new() ... end` |
+| `(fn M.new [] {})` | `function M.new() ... end` |
 | `(local geo (require :./geo))` | `local geo = require("./geo")` |
 | ``(macro unless [c ...] `(when (not ,c) ,@...))`` | Expanded at compile time |
 
