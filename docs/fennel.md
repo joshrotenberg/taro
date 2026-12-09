@@ -81,6 +81,8 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | --- | --- | --- |
 | `case` | Same | Compiles to `if` statements; clauses share leading tests. In a function whose declared result type rules out `nil`, no match raises an error instead of giving `nil` |
 | `match` (pins existing locals) | Same | |
+| `case` on a non-call subject, such as `(do (g))`, with a list pattern | Different | Sees one value; Fennel sees all values |
+| A guard that changes the subject | Different | Pattern names re-read the subject, so they see the change; in Fennel they keep the matched values |
 | `(where pattern guard ...)` | Same | |
 | `(or p1 p2)` patterns | Same | At any depth |
 | `(= value)` pin | Taro only | |
@@ -113,6 +115,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `accumulate`, `faccumulate` | Same | One accumulator only; Fennel also allows `(a b)` |
 | `(values a b)` | Same | |
 | `(: obj :method args)` | Same | Also a computed method name, `(: obj name)` |
+| `(set unknown.x 1)` | Different | Writes a field of a global; strict `luau-analyze` reports the unknown global. Fennel rejects it at compile time |
 | `(:: value Type)` casts | Taro only | |
 
 ## Threading and other macros

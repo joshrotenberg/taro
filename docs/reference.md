@@ -54,7 +54,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(fn f [x] "Doubles x." (* x 2))` | A docstring: a string before other body forms, after the parameters and any return type |
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
 | `(var x value)` | Bind a mutable name. Only `var` names can be targets of `set` |
-| `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set |
+| `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set, including a global's: `(set unknown.x 1)` writes a field of the global `unknown`, which strict `luau-analyze` reports as unknown |
 | `(tset t k v)`, `(tset t k1 k2 v)` | Fennel's name for `(set (. t k1 k2) v)` |
 | `(let [x 2 y (+ x 1)] (* x y))` | Sequential bindings in a new scope |
 | `(do expr ... last)` | Evaluate in order and return the final value |
@@ -293,13 +293,15 @@ Declare several results with a type pack: `(fn divmod [a: number b: number] -> (
 
 `match` is the same as `case`, except that a name already bound as a local compares against that local instead of binding a new one: `(match x y :same _ :other)` tests `x == y`.
 
+A list pattern such as `(a b)` sees several values only when the subject is a call, `...` or `(values ...)`. Any other subject gives one value, as a call inside another form does, so `(case (do (g)) (a b) ...)` matches `a` against the first result of `(g)` and `b` against `nil`.
+
 ```clojure
 (case (pcall risky n)
   (true v) (.. "ok " v)
   (_ ?err) (.. "failed: " (tostring err)))
 ```
 
-The whole form compiles to `if` statements with no closures. Consecutive clauses that start with the same tests, such as `type(shape) == "table"`, share them in one outer `if`, so each test runs once; when none of those clauses matches, the clauses after them are tried. A guard refers to pattern names by the paths they were matched at, so a failing guard moves on to the next clause. A clause whose pattern always matches, such as `_` or `?err`, becomes the final `else`. A pattern name that the body does not use is not bound to a local.
+The whole form compiles to `if` statements with no closures. Consecutive clauses that start with the same tests, such as `type(shape) == "table"`, share them in one outer `if`, so each test runs once; when none of those clauses matches, the clauses after them are tried. A guard refers to pattern names by the paths they were matched at, so a failing guard moves on to the next clause. It also means that a guard that changes the subject, such as a `var` it `set`s or a field of the matched table, sees the new value in the names after the change, and so does the clause body. A clause whose pattern always matches, such as `_` or `?err`, becomes the final `else`. A pattern name that the body does not use is not bound to a local.
 
 Luau refines types through the generated tests, so matching `{:kind :circle}` on a union of tables with singleton `kind` fields narrows the type (see `examples/shapes.taro`). Luau does not check that the clauses cover every member of the union. So in a function whose declared result type rules out `nil`, such as `-> number`, a `case` or `match` in tail position that no clause matches raises the error `no case matched` instead of returning `nil`, and the function checks under strict `luau-analyze`:
 
@@ -362,6 +364,8 @@ M
 | `(require :./item)` | `require("./item")` |
 | `(export-type Item {:name string})` | `export type Item = {name: string}` |
 | `item.Item`, `(of item.Box number)` | `item.Item`, `item.Box<number>` |
+
+A module that `require` loads must return exactly one value, so end it with a value such as a table. A module whose last form returns nothing, such as `(print ...)`, compiles, but `check` of a module that requires it fails with "Module does not return exactly 1 value".
 
 A `require` call compiles without the surrounding parentheses that other calls get, because `luau-analyze` only sees a module's exported types through a bare `require("path")`. The local that holds a module must be a Luau identifier for its types to be named, such as `item.Item`. In an `init.taro` module, `./` names siblings of its directory and `@self/` names files inside it, as with `init.luau`.
 
@@ -429,7 +433,7 @@ end
 | `(macrodebug form)` | The expansion of `form`, with every macro call expanded, as a string |
 | `` `form `` | Quasiquote: build `form` as data. Only in a macro body |
 | `,x` | Unquote: insert the value of `x`, a form, number, string, boolean or `nil` |
-| `,@xs` | Insert each item of the array `xs`. `,@...` inserts the macro's extra arguments |
+| `,@xs` | Insert each item of the array `xs`. `,@...` inserts the macro's extra arguments. A `nil` in `xs` is skipped, so `,@[1 nil 3]` inserts `1` and `3` |
 | `name#` | In a quasiquote, a fresh name, the same within one evaluation of the quasiquote |
 | `'form` | Quote: build `form` as data, without unquoting |
 | `(import-macros :./file)` | Make the macros defined in `file.taro` available, relative to this file. Importing a file again, directly or through another macro module, is allowed; a different macro with a name already defined is an error |
