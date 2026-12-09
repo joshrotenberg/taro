@@ -50,6 +50,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(fn f [x: number] (+ x 1))` | Local recursive function with an optional Luau type name on the parameter |
 | `(fn [x] (+ x 1))` | Anonymous function |
 | `(fn f [a ...] (g ...))` | Variable arguments. `...` must be the last parameter |
+| `(fn f [x] "Doubles x." (* x 2))` | A docstring: a string before other body forms, after the parameters and any return type |
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
 | `(var x value)` | Bind a mutable name. Only `var` names can be targets of `set` |
 | `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set |
@@ -76,6 +77,20 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(doto (make) (: :init) (table.insert 1))` | Evaluate a value once, call each form with it as the first argument, and give the value |
 
 The last expression of a file or function supplies its return value. Loops and `set` yield `nil`. Loop variables and parameters are immutable; bind a `var` inside the loop to change a copy. Loop bindings take type annotations, such as `(for [i: number 1 3] ...)`.
+
+A named function keeps its docstring as `---` comment lines above the generated function, where Luau tooling shows them as documentation. Lines after the first lose the indentation they share. An anonymous function's docstring is dropped, and a body that is only a string returns it.
+
+```clojure
+(fn area [w: number h: number] -> number
+  "The area of a w by h rectangle.
+  Both sides are in meters."
+  (* w h))
+```
+```luau
+--- The area of a w by h rectangle.
+--- Both sides are in meters.
+local function area(w: number, h: number): number
+```
 
 `(break)` and `(continue)` are statements. They must be the last form of their body, they must appear in a `while`, `for` or `each` body of the same function, and they cannot appear inside an expression. They can appear inside `when`, `if`, `do`, `let` and `case` within the loop body. `&until cond` comes last in a `for` or `each` binding vector, can use the loop's bindings, and compiles to `if cond then break end` at the top of the body.
 

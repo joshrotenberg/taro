@@ -41,7 +41,8 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `obj:method` symbol calls, `(obj:m)` | Same | |
 | `#(+ $1 1)` hash functions | No | |
 | `` ` `` `,` `,@` `'` | Same | Only inside a macro body |
-| Docstrings and metadata on `fn` | No | A leading string is evaluated and discarded |
+| Docstrings on `fn` | Same | A named function keeps the docstring as a `---` comment in the generated Luau |
+| Metadata on `fn`, such as `{:fnl/arglist [...]}` | No | |
 | `?name` nilable binding names | No | `?name` is a pattern that allows nil in `case` and `match` |
 
 ## Functions
