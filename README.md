@@ -106,7 +106,7 @@ Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `w
 
 Each runs with `taro run`. The test suite type-checks them in strict mode and checks their output.
 
-See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel.
+See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel, and [bench/](bench/README.md) for a performance comparison.
 
 ## Roadmap
 
