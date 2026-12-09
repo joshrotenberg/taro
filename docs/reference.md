@@ -132,6 +132,19 @@ As in Luau, `_` can appear among a number's digits, and the literal is emitted a
 
 Unlike Luau, Taro rejects an unknown escape such as `\q`. Strings that are valid UTF-8 are emitted as written; others have their high bytes escaped.
 
+## Names
+
+A local name can contain `-`, `?` and `!`, which Luau identifiers cannot. In the generated Luau, `-` becomes `_`, `?` becomes `_p` and `!` becomes `_bang`:
+
+| Taro | Luau |
+| --- | --- |
+| `(fn make-xs [n] [n])` | `local function make_xs(n)` |
+| `(local empty? true)` | `local empty_p = true` |
+| `(var count! 0)` | `local count_bang = 0` |
+| `(local my-value 1) (local my_value 2)` | `local __taro_6d792d76616c7565 = 1` |
+
+A name keeps an encoded form, `__taro_` and the hex of its bytes, when its readable name is written anywhere in the module, as `my_value` is in the last row, or when two names would share one, such as `a?` and `a-p`. So a readable name never refers to or hides a name the module writes, including a global. Names that start with `__taro_`, and the names `type` and `table`, are always encoded. Top-level names in the REPL are always encoded, since later entries can write any name. Only local names change: string keys such as `{:first-name n}` and fields such as `t.my-key` keep their text.
+
 ## Destructuring
 
 `let`, `local`, `var`, function parameters and `each` accept patterns wherever they accept a name.

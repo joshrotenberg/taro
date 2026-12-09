@@ -37,6 +37,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `{: x : y}` shorthand in table literals | No | Only in patterns |
 | Hexadecimal and `_` in numbers | Same | Also `0b1010` binary |
 | String escapes | Same | Luau escapes: `\u{...}`, `\z`, `\xNN`, `\ddd` |
+| Names with `-`, `?` and `!` | Same | Luau names: `make-xs` is `make_xs`, `empty?` is `empty_p`, `go!` is `go_bang`. Fennel writes `empty_3f` and `go_21` |
 | `a.b.c` symbol indexing | Same | |
 | `obj:method` symbol calls, `(obj:m)` | Same | |
 | `#(+ $1 1)` hash functions | Same | Arguments cannot be annotated |
