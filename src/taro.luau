@@ -34,12 +34,12 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . :: -> :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . :: -> ->> -?> -?>> doto :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
 local blockForms: {[string]: boolean} = {}
-for name in ("do let when while for each icollect collect fcollect accumulate faccumulate set case match"):gmatch("%S+") do
+for name in ("do let when while for each icollect collect fcollect accumulate faccumulate set case match -?> -?>> doto"):gmatch("%S+") do
 	blockForms[name] = true
 end
 local isIdentifier = Types.identifier
@@ -715,27 +715,37 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return "(" .. mark(node) .. table.concat(parts, " " .. infix[op] .. " ") .. ")"
 	end
 
-	-- Expand (-> x (f a) g) into (g (f x a)).
+	-- The call `step` with `value` inserted as its first argument, or its last when `last`.
+	local function threadStep(step: Node, value: Node, last: boolean): Node
+		local head = if step.kind == "list" then step.items[1] else step
+		if not head then
+			return fail(step, "empty threading step")
+		end
+		local call: {Node} = {head}
+		if not last then
+			table.insert(call, value)
+		end
+		if step.kind == "list" then
+			for j = 2, #step.items do
+				table.insert(call, step.items[j])
+			end
+		end
+		if last then
+			table.insert(call, value)
+		end
+		return { kind = "list", items = call, value = "", line = step.line, column = step.column }
+	end
+
+	-- Expand (-> x (f a) g) into (g (f x a)), and (->> x (f a) g) into (g (f a x)).
 	local function threaded(node: Node): Node
 		local items = node.items
+		local op = items[1].value
 		if #items < 2 then
-			return fail(node, "-> expects a starting value")
+			return fail(node, op .. " expects a starting value")
 		end
 		local value: Node = items[2]
 		for i = 3, #items do
-			local step = items[i]
-			local head = if step.kind == "list" then step.items[1] else step
-			if not head then
-				return fail(step, "empty threading step")
-			end
-			local call: {Node} = {head, value}
-			if step.kind == "list" then
-				for j = 2, #step.items do
-					table.insert(call, step.items[j])
-				end
-			end
-			local threadedCall: Node = { kind = "list", items = call, value = "", line = step.line, column = step.column }
-			value = threadedCall
+			value = threadStep(items[i], value, op == "->>")
 		end
 		return value
 	end
@@ -778,7 +788,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 
 	local function rawExpression(node: Node, env: Env): string
-		if isForm(node, "->") then
+		if isForm(node, "->") or isForm(node, "->>") then
 			return rawExpression(threaded(node), env)
 		end
 		return if isCall(node) then call(node, env) else emit(node, env)
@@ -1739,6 +1749,71 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return table.concat(lines, "\n"), result
 	end
 
+	-- A temporary that Taro code in `scope` can refer to, as a symbol node.
+	local function temporarySymbol(scope: Env, at: Node): Node
+		local name = temporary()
+		scope[name] = { target = name, mutable = false }
+		return { kind = "symbol", value = name, items = {}, line = at.line, column = at.column }
+	end
+
+	-- (-?> x (f a) g) and (-?>> ...): each result is saved and tested, so a nil result stops
+	-- the chain with nil, and luau-analyze narrows each step to a non-nil value.
+	local function maybeThread(node: Node, env: Env, tail: Tail): string
+		local items = node.items
+		local op = items[1].value
+		if #items < 2 then
+			fail(node, op .. " expects a starting value")
+		elseif #items == 2 then
+			return statement(items[2], env, tail)
+		end
+		local scope = table.clone(env)
+		local first = temporarySymbol(scope, node)
+		local lines = { "local " .. first.value .. " = " .. emit(items[2], env) }
+		local function step(i: number, value: Node): string
+			local call = threadStep(items[i], value, op == "-?>>")
+			if i == #items then
+				local prelude, code = capture(function()
+					return statement(call, scope, tail)
+				end)
+				return withPrelude(prelude, code)
+			end
+			local result = temporarySymbol(scope, items[i])
+			local prelude, code = capture(function()
+				return emit(call, scope)
+			end)
+			table.insert(prelude, "local " .. result.value .. " = " .. code)
+			table.insert(prelude, block("if " .. result.value .. " ~= nil then", step(i + 1, result)))
+			return table.concat(prelude, "\n")
+		end
+		table.insert(lines, block("if " .. first.value .. " ~= nil then", step(3, first)))
+		if tail == true then
+			table.insert(lines, "return nil")
+		end
+		return table.concat(lines, "\n")
+	end
+
+	-- (doto x (f a) (: :m)) calls each form with x, evaluated once, as its first argument and
+	-- yields x. Returns the statements and the temporary holding x.
+	local function doto(node: Node, env: Env): (string, string)
+		local items = node.items
+		if #items < 2 then
+			fail(node, "doto expects a value")
+		end
+		local scope = table.clone(env)
+		local value = temporarySymbol(scope, node)
+		local lines = { "local " .. value.value .. " = " .. emit(items[2], env) }
+		for i = 3, #items do
+			local prelude, code = capture(function()
+				return statement(threadStep(items[i], value, false), scope, false)
+			end)
+			table.move(prelude, 1, #prelude, #lines + 1, lines)
+			if code ~= "" then
+				table.insert(lines, code)
+			end
+		end
+		return table.concat(lines, "\n"), value.value
+	end
+
 	-- Declare (fn name ...), (fn t.name ...) or (fn t:name ...) in the current block.
 	local function fnStatement(node: Node, declared: Node, env: Env): (string, string)
 		local id, generics = declarationName(declared)
@@ -1852,8 +1927,13 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return caseStatement(node, env, tail, op == "match")
 		elseif op == "set" then
 			return finish(setStatement(node, env), "nil")
-		elseif op == "->" then
+		elseif op == "->" or op == "->>" then
 			return statement(threaded(node), env, tail)
+		elseif op == "-?>" or op == "-?>>" then
+			return maybeThread(node, env, tail)
+		elseif op == "doto" then
+			local code, value = doto(node, env)
+			return finish(code, value)
 		elseif tail == true and isForm(node, "values") then
 			local values = multiValue(node, env)
 			return if values == "" then "return" else "return " .. values
@@ -2030,7 +2110,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			fail(node, "(native) must be the first form in the file")
 		elseif op == "break" or op == "continue" then
 			fail(node, "(" .. op .. ") must be a statement, not part of an expression")
-		elseif op == "->" then
+		elseif op == "->" or op == "->>" then
 			return emit(threaded(node), env)
 		elseif infix[op] or op == "not" or op == "#" then
 			return operation(node, env, op)

@@ -116,8 +116,8 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | Fennel | Status | Taro |
 | --- | --- | --- |
 | `->` | Same | |
-| `->>`, `-?>`, `-?>>` | No | |
-| `doto` | No | |
+| `->>`, `-?>`, `-?>>` | Same | `-?>` compiles to nested `if t ~= nil` tests over temporaries |
+| `doto` | Same | |
 | `include` | No | |
 | `(lua "code")` | No | |
 | `assert-repl` | No | |
