@@ -465,7 +465,7 @@ A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is 
 (print (macrodebug (inc (dec 5))))
 ```
 
-`macrodebug` gives a string, so print it or evaluate it in the REPL to see the expansion. It prints `(+ (- 5 1) 1)` here. Fennel prints the expansion at compile time instead.
+`macrodebug` gives a string, so print it or evaluate it in the REPL to see the expansion. It prints `(+ (- 5 1) 1)` here. Fennel's `(macrodebug form)` compiles to a `print` of the expansion instead, and its `(macrodebug form true)` gives the string, as Taro's does.
 
 **Hygiene.** Names in a quasiquote mean whatever they mean where the macro is called. A macro that binds a name from a template, such as `` `(let [x 1] ...) ``, is a compile error, so it cannot capture the caller's `x`. Write `x#` or `(gensym)` for a private name, or `(sym :x)` to bind a name the caller can see on purpose. A local cannot have the name of a macro. A list in a template whose head names a macro of the file that defines the template expands that macro, even when the calling file does not import it; a name made with `sym` refers to what is visible where the macro is called.
 

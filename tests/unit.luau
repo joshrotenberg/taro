@@ -76,6 +76,8 @@ local function emits(source, expected)
 end
 emits("(export-type Point {:x number :y number})", "export type Point = {x: number, y: number}")
 emits("(export-type Box<T> {:value T})", "export type Box<T> = {value: T}")
+-- A field of any table can be set, including a global's.
+emits("(set unknown.x 1) (set _G.name 2)", "unknown.x = 1\n_G.name = 2")
 emits("(local geo (require :./geo))", 'local geo = require("./geo")')
 emits("(local geo (require :./geo)) (local p: geo.Point {:x 1})", "local p: geo.Point =")
 emits("(local geo (require :./geo)) (local b: (of geo.Box number) {})", "local b: geo.Box<number> =")
@@ -96,6 +98,8 @@ check("(macro kind [x] (if (sym? x) :sym (list? x) :list (vector? x) :vector (ma
 check("(macro q [] `[1 \"s\" :k [nested]]) (# (q))", 4)
 check("(macro dbg [x] `(.. ,(tostring x.value) \"=\" ,x)) (local v 3) (dbg v)", "v=3")
 check("(macro gen [] `(let [a# 1 b# 2] (+ a# b#))) (+ (gen) (gen))", 6)
+check("(macro twice [v] (let [n (gensym :it)] `(let [,n ,v] (+ ,n ,n)))) (local it 5) (+ (twice 2) it)", 9)
+emits("(macro m [] (let [a (gensym :it) b (gensym)] `(let [,a 1 ,b 2] (+ ,a ,b)))) (m)", "local __taro_g1_it = 1\nlocal __taro_g2 = 2")
 check("(macro m []) (m)", nil)
 check("(local a 1) (macro m [] 1)", nil)
 emits("(macro m [] `(let [x# 1] x#)) (m)", "local __taro_g1_x = 1")

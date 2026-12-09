@@ -36,6 +36,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `[1 2]` tables, `{:k v}` | Same | |
 | `{: x : y}` shorthand in table literals | No | Only in patterns |
 | Hexadecimal and `_` in numbers | Same | Also `0b1010` binary |
+| `.inf`, `-.inf`, `.nan` | No | `math.huge`, `-math.huge`, `0/0` |
 | String escapes | Same | Luau escapes: `\u{...}`, `\z`, `\xNN`, `\ddd` |
 | Names with `-`, `?` and `!` | Same | Luau names: `make-xs` is `make_xs`, `empty?` is `empty_p`, `go!` is `go_bang`. Fennel writes `empty_3f` and `go_21` |
 | `a.b.c` symbol indexing | Same | |
@@ -66,12 +67,14 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `(let [x 1] ...)` | Same | |
 | `(local x 1)`, `(var x 1)` | Same | Bindings take types: `(local x: number 1)` |
 | `(local (a b) (f))` | Same | |
+| `(each [(k v) (pairs t)] ...)`, parenthesized loop bindings | No | `(each [k v (pairs t)] ...)` |
 | Sequential destructuring, `&` rest, `&as` | Same | |
 | Table destructuring `{: x :key y}` | Same | |
 | `(set x v)`, `(set t.k v)`, `(set (. t k) v)` | Same | |
 | `(set (a b) (f))` | Same | |
 | `(tset t k v)` | Same | Also `(set (. t k) v)` |
 | `(global name v)` | No | `(set _G.name v)` |
+| `(set-forcibly! x v)` | No | Only `var` names can be set |
 | `(pick-values n ...)` | No | |
 | `(with-open [f (io.open ...)] ...)` | No | |
 
@@ -85,7 +88,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | A guard that changes the subject | Different | Pattern names re-read the subject, so they see the change; in Fennel they keep the matched values |
 | `(where pattern guard ...)` | Same | |
 | `(or p1 p2)` patterns | Same | At any depth |
-| `(= value)` pin | Taro only | |
+| `(= name)` pin | Different | Fennel accepts only a name, inside `where`. Taro accepts any expression, anywhere in a pattern |
 | Multiple-value patterns `(true v)` | Same | |
 | `case-try`, `match-try` | Same | Without `catch`, gives back as many failing values as the failed pattern looks at, not all of them |
 
@@ -115,7 +118,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `accumulate`, `faccumulate` | Same | One accumulator only; Fennel also allows `(a b)` |
 | `(values a b)` | Same | |
 | `(: obj :method args)` | Same | Also a computed method name, `(: obj name)` |
-| `(set unknown.x 1)` | Different | Writes a field of a global; strict `luau-analyze` reports the unknown global. Fennel rejects it at compile time |
+| `(set unknown.x 1)` | Different | Writes a field of a global; strict `luau-analyze` reports the unknown global. Fennel rejects it when it checks globals, as `fennel file.fnl` does, and `fennel --compile` accepts it |
 | `(:: value Type)` casts | Taro only | |
 
 ## Threading and other macros
@@ -140,9 +143,10 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `gensym`, `sym`, `list`, `sym?`, `list?`, `assert-compile` | Same | Also `vector?` and `map?` |
 | `table?`, `sequence?`, `varg?`, `multi-sym?`, `macroexpand`, `view` | Same | `macroexpand` expands nested macro calls too |
 | `in-scope?` | No | Macros expand before compilation, so locals are not known yet |
-| `macrodebug` | Different | Gives the expansion as a string instead of printing it at compile time |
+| `macrodebug` | Different | Gives the expansion as a string, like Fennel's `(macrodebug form true)`; Fennel's `(macrodebug form)` compiles to a `print` of it |
 | Template naming a macro its module imports | Different | Expands that macro; in Fennel it is an unknown name where the macro is called |
 | `eval-compiler` | No | |
+| `require-macros`, `pick-args`, `__fennelrest` (deprecated in Fennel) | No | |
 
 ## Types
 
