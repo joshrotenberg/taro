@@ -175,7 +175,10 @@ local function read(source: string, filename: string): {Node}
 			end
 			local value = source:sub(start, offset - 1)
 			local kind: Kind = "symbol"
-			if value:match("^[+-]?%.?%d") then
+			if value == ".inf" or value == "-.inf" or value == ".nan" or value == "-.nan" then
+				-- Fennel's names for infinity and NaN.
+				kind = "number"
+			elseif value:match("^[+-]?%.?%d") then
 				-- Luau allows `_` between digits; check the digits without it and keep the text.
 				local digits = value:gsub("^[+-]", ""):gsub("_", "")
 				local mantissa = digits:gsub("[eE][+-]?%d+$", "")

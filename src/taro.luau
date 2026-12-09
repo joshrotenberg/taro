@@ -32,6 +32,10 @@ local infix: {[string]: string} = {
 }
 local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = true, ["<="] = true, [">"] = true, [">="] = true, ["^"] = true }
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
+-- Number literals with no Luau spelling.
+local specialNumbers: {[string]: string} = {
+	[".inf"] = "math.huge", ["-.inf"] = "-math.huge", [".nan"] = "(0 / 0)", ["-.nan"] = "-(0 / 0)",
+}
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
 for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro macros macrodebug import-macros quote quasiquote unquote unquote-splicing hashfn case-try match-try not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
@@ -2206,7 +2210,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local items = node.items
 		-- Literals carry markers so a type error in an argument points at the argument.
 		if node.kind == "number" then
-			return mark(node) .. (if node.value:sub(1, 1) == "-" then "(" .. node.value .. ")" else node.value)
+			local value = specialNumbers[node.value] or node.value
+			return mark(node) .. (if value:sub(1, 1) == "-" then "(" .. value .. ")" else value)
 		elseif node.kind == "string" then
 			return mark(node) .. quote(node.value)
 		elseif node.kind == "symbol" then
