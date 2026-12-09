@@ -35,6 +35,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 
 ### Added
 
+- `(pick-values n expr)` gives exactly the first `n` values of `expr`, padded with `nil`, as in Fennel. ([#75](https://github.com/joshrotenberg/taro/issues/75))
 - Loop bindings can be wrapped in parentheses, as in Fennel: `(each [(k v) (pairs t)] ...)`, also in `icollect`, `collect` and `accumulate`. ([#76](https://github.com/joshrotenberg/taro/issues/76))
 - `macrodebug` takes Fennel's optional second argument: `(macrodebug form true)` gives the expansion as a string, and `(macrodebug form false)` prints it. `(macrodebug form)` still gives the string. ([#74](https://github.com/joshrotenberg/taro/issues/74))
 - Number literals `.inf`, `-.inf` and `.nan` for infinity and NaN, as in Fennel. Macros can return these values, and `view` prints them with the same names. ([#73](https://github.com/joshrotenberg/taro/issues/73))

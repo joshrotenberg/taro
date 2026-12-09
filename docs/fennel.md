@@ -75,7 +75,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | `(tset t k v)` | Same | Also `(set (. t k) v)` |
 | `(global name v)` | No | `(set _G.name v)` |
 | `(set-forcibly! x v)` | No | Only `var` names can be set |
-| `(pick-values n ...)` | No | |
+| `(pick-values n ...)` | Same | `n` must be an integer literal |
 | `(with-open [f (io.open ...)] ...)` | No | |
 
 ## Pattern matching
