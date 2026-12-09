@@ -122,7 +122,7 @@ See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel,
 
 ## Roadmap
 
-Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues).
+[docs/roadmap.md](docs/roadmap.md) lays out the next phases: scripting basics, tests and a core library, REPL and editor support, Babashka-style scripting and tasks, and Roblox. Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues).
 
 ## Contributing
 
