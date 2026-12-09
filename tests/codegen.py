@@ -216,15 +216,17 @@ class CodegenTests(unittest.TestCase):
               (local extra (if bonus (do (print :bonus) 10) 0))
               (local label: string (.. "s" (case total 6 (let [s "six"] s) _ "other")))
               (+ total extra (# label)))
+            (fn fallback [x: number?] -> number (or x (do (local d 5) d)))
+            (fn next-of [x: number?] -> number? (and x (do (local y (+ x 1)) y)))
             (fn count [...: number] -> number
               (+ 0 (do (local t [...]) (# t))))
             (var i 0)
             (while (do (set i (+ i 1)) (< i 3)) (print i))
-            (print (score [1 2 3] true) (count 1 2 3) (and (> i 0) (let [j (* i 2)] j)))
+            (print (score [1 2 3] true) (count 1 2 3) (and (> i 0) (let [j (* i 2)] j)) (fallback nil) (next-of 1))
         """)
         self.assertNotIn("(function(", target.read_text())
         run("luau-analyze", target)
-        self.assertEqual(run("luau", target).stdout.split(), ["1", "2", "bonus", "20", "3", "6"])
+        self.assertEqual(run("luau", target).stdout.split(), ["1", "2", "bonus", "20", "3", "6", "5", "2"])
 
     def test_check_reports_source_positions(self):
         source = self.directory / "bad.taro"

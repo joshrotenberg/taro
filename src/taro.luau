@@ -140,8 +140,17 @@ local function withPrelude(prelude: {string}, code: string): string
 	return table.concat(prelude, "\n") .. (if code ~= "" then "\n" .. code else "")
 end
 
+-- Remove the ";" that statementText puts before the first statement of a block, where
+-- nothing comes before it to be ambiguous with, and where Luau does not allow it.
+local function opening(text: string): string
+	local at = 1
+	while text:sub(at, at) == "\1" do
+		at = (text:find("\2", at, true) :: number) + 1
+	end
+	return if text:sub(at, at) == ";" then text:sub(1, at - 1) .. text:sub(at + 1) else text
+end
 local function indent(text: string): string
-	return "\t" .. text:gsub("\n", "\n\t")
+	return "\t" .. opening(text):gsub("\n", "\n\t")
 end
 
 -- Wrap a statement list in a Luau block such as `while c do ... end`.
@@ -305,11 +314,12 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			fail(node, "a macro template binds " .. name .. "; write " .. name
 				.. "# for a fresh name, or (sym :" .. name .. ") to bind it on purpose")
 		end
-		-- Reserve this namespace for encoded identifiers and discarded values.
+		-- Reserve this namespace for encoded identifiers and discarded values. Names of globals
+		-- that generated code calls are encoded too, so a local cannot capture them.
 		local target = name
 		if node.gensym then
 			target = name -- gensym makes a unique identifier
-		elseif not isIdentifier(name) or name:sub(1, 7) == "__taro_" then
+		elseif not isIdentifier(name) or name:sub(1, 7) == "__taro_" or name == "type" or name == "table" then
 			target = "__taro_" .. name:gsub(".", function(ch)
 				return ("%02x"):format(string.byte(ch))
 			end)
@@ -595,7 +605,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				destructureFields(param, target, scope, false, prelude, seen)
 			else
 				target = bind(param, scope, false)
-				if seen[target] or (method and target == "self") then
+				if (seen[target] and target ~= "_") or (method and target == "self") then
 					fail(param, "duplicate parameter " .. param.value)
 				end
 				seen[target] = true
@@ -635,20 +645,42 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end
 			local buffer = hoist
 			if needsStatements and buffer then
-				-- Only the first operand always runs: test it, then run each later operand's
-				-- statements only when the ones before it allow.
+				-- Only the first operand always runs: test each operand, and run the next one's
+				-- statements only when it allows. Each branch assigns the result from the tested
+				-- local, so Luau's refinement of that local gives the result a precise type.
 				local result = temporary()
-				table.insert(buffer, "local " .. result .. " = " .. emit(items[2], env))
-				local guard = if op == "and" then result else "not " .. result
-				local inner = ""
-				for i = #items, 3, -1 do
-					local prelude, value = capture(function()
+				table.insert(buffer, "local " .. result)
+				local function tested(operand: Node, code: string, lines: {string}): string
+					if operand.kind == "symbol" and not operand.value:find(".", 1, true) and code:match("^[%a_][%w_]*$")
+						and pure(operand, env, code) then
+						return code
+					end
+					local temp = code:match("^\1[^\2]*\2(__taro_tmp%d+)$")
+					if temp then
+						return temp
+					end
+					local saved = temporary()
+					table.insert(lines, "local " .. saved .. " = " .. code)
+					return saved
+				end
+				local function chain(i: number, value: string): string
+					local continue_, stop: string
+					if i > #items then
+						return result .. " = " .. value
+					end
+					local prelude, nextCode = capture(function()
 						return emit(items[i], env)
 					end)
-					local step = withPrelude(prelude, result .. " = " .. value)
-					inner = if inner == "" then step else step .. "\n" .. block("if " .. guard .. " then", inner)
+					local nextValue = if i == #items then nextCode else tested(items[i], nextCode, prelude)
+					continue_ = withPrelude(prelude, chain(i + 1, nextValue))
+					stop = result .. " = " .. value
+					if op == "and" then
+						return "if " .. value .. " then\n" .. indent(continue_) .. "\nelse\n" .. indent(stop) .. "\nend"
+					end
+					return "if " .. value .. " then\n" .. indent(stop) .. "\nelse\n" .. indent(continue_) .. "\nend"
 				end
-				table.insert(buffer, block("if " .. guard .. " then", inner))
+				local first = tested(items[2], emit(items[2], env), buffer)
+				table.insert(buffer, chain(3, first))
 				return mark(node) .. result
 			end
 			local first = emit(items[2], env)
@@ -1022,7 +1054,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					elseif not target or (items[i + 2] and not token(items[i + 2], "&as")) then
 						fail(item, "& expects one rest pattern at the end")
 					end
-					local value = if token(item, "&as") then path else "{table.unpack(" .. path .. ", " .. position .. ")}"
+					-- Parenthesized, because a nested pattern indexes the rest table.
+					local value = if token(item, "&as") then path else "({table.unpack(" .. path .. ", " .. position .. ")})"
 					casePattern(target, value, env, pin, tests, binds, bound)
 					i += 2
 				else
@@ -1227,24 +1260,64 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if #items ~= 3 then
 			fail(node, "set expects a target and a value")
 		end
-		local target = items[2]
 		-- (set (a b) (f)) assigns every result; (set (. t k) v) is a single indexed target.
-		if target.kind == "list" and not isForm(target, ".") then
-			if #target.items == 0 then
-				fail(target, "set expects targets in (a b ...)")
-			end
-			local value = multiValue(items[3], env)
-			if value == "" then
-				fail(items[3], "set expects at least one value")
-			end
-			local targets: {string} = {}
-			for _, item in target.items do
-				table.insert(targets, setTarget(item, env))
-			end
-			return statementText(table.concat(targets, ", ") .. " = " .. value)
+		local multiple = items[2].kind == "list" and not isForm(items[2], ".")
+		if multiple and #items[2].items == 0 then
+			fail(items[2], "set expects targets in (a b ...)")
 		end
-		local value = emit(items[3], env)
-		return statementText(setTarget(target, env) .. " = " .. value)
+		local targetNodes = if multiple then items[2].items else { items[2] }
+		-- Targets are compiled first, so they evaluate before the value. An indexed target is
+		-- kept as a table and a key, so that both can be saved if the value hoists statements.
+		local targets: {{code: string, base: Node?, baseCode: string?, key: Node?, keyCode: string?, dotted: string?}} = {}
+		for _, item in targetNodes do
+			local owner, field_ = if item.kind == "symbol" then item.value:match("^(.+)%.([^.]+)$") else nil, nil
+			if isForm(item, ".") and #item.items >= 3 then
+				local base = if #item.items == 3 then item.items[2] else (function(): Node
+					local copy = table.clone(item)
+					copy.items = table.move(item.items, 1, #item.items - 1, 1, {})
+					return copy
+				end)()
+				local parts = sequence({ base, item.items[#item.items] }, env, function(part)
+					return emit(part, env)
+				end)
+				table.insert(targets, { code = "", base = base, baseCode = parts[1], key = item.items[#item.items], keyCode = parts[2] })
+			elseif owner and field_ and item.value:sub(1, 1) ~= ":" then
+				symbol(item, env) -- validates the name
+				local base = rename(item, owner)
+				table.insert(targets, { code = "", base = base, baseCode = symbol(base, env), dotted = field_ })
+			else
+				table.insert(targets, { code = setTarget(item, env) })
+			end
+		end
+		local prelude, value = capture(function()
+			return if multiple then multiValue(items[3], env) else emit(items[3], env)
+		end)
+		if multiple and value == "" then
+			fail(items[3], "set expects at least one value")
+		end
+		local codes: {string}, saves: {string} = {}, {}
+		for _, target in targets do
+			local base, baseCode = target.base, target.baseCode
+			if base and baseCode then
+				-- Statements the value hoists run after the target's table and key are read.
+				if #prelude > 0 and not pure(base, env, baseCode) then
+					local saved = temporary()
+					table.insert(saves, "local " .. saved .. " = " .. baseCode)
+					baseCode = saved
+				end
+				local key, keyCode = target.key, target.keyCode
+				if key and keyCode and #prelude > 0 and not pure(key, env, keyCode) then
+					local saved = temporary()
+					table.insert(saves, "local " .. saved .. " = " .. keyCode)
+					keyCode = saved
+				end
+				target.code = if target.dotted then field(baseCode, target.dotted)
+					else prefixExpression(baseCode) .. "[" .. (keyCode :: string) .. "]"
+			end
+			table.insert(codes, target.code)
+		end
+		table.move(prelude, 1, #prelude, #saves + 1, saves)
+		return withPrelude(saves, statementText(table.concat(codes, ", ") .. " = " .. value))
 	end
 
 	-- The binding vector without a trailing `&until condition`, and that condition.
@@ -1327,7 +1400,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				destructureFields(entry.name, target, scope, false, prelude, seen)
 			else
 				target = bind(entry.name, scope, false)
-				if seen[target] then
+				if seen[target] and target ~= "_" then
 					fail(entry.name, "duplicate binding " .. entry.name.value)
 				end
 				seen[target] = true
@@ -1554,13 +1627,18 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			local scope = table.clone(env)
 			scope[loopKey] = nil
 			local buffer = hoist
-			if not buffer then
-				return immediate(statement(node, scope, true), env)
-			end
 			local target = temporary()
-			local code = statement(node, scope, target)
+			local prelude, code = capture(function()
+				return statement(node, scope, target)
+			end)
+			code = withPrelude(prelude, code)
 			if op == "fn" then
 				code = block("do", code)
+			end
+			if not buffer then
+				-- The wrapper returns the temporary, so it yields one value, as elsewhere.
+				local inner = "local " .. target .. (if code ~= "" then "\n" .. code else "") .. "\nreturn " .. target
+				return mark(node) .. "(" .. immediate(inner, env) .. ")"
 			end
 			table.insert(buffer, "local " .. target)
 			if code ~= "" then
@@ -1720,6 +1798,28 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		elseif type(value) ~= "table" or type(value.kind) ~= "string" then
 			fail(node, "macro " .. name .. " returned " .. typeof(value) .. "; expected a form")
 		end
+		-- A macro may put strings, numbers and booleans into a form's items, as unquote does;
+		-- anything else that is not a form is an error at the call.
+		local toNode = Macros.helpers(state)[3]
+		local settled: {[any]: boolean} = {}
+		local function settle(form: any)
+			if type(form.items) ~= "table" or settled[form] then
+				return
+			end
+			settled[form] = true
+			for i, item in form.items do
+				if type(item) == "boolean" or type(item) == "number" or type(item) == "string" then
+					state.site = node
+					form.items[i] = toNode(item)
+					state.site = previousSite
+				elseif type(item) ~= "table" or type(item.kind) ~= "string" then
+					fail(node, "macro " .. name .. " returned a form containing " .. typeof(item) .. "; expected forms")
+				else
+					settle(item)
+				end
+			end
+		end
+		settle(value)
 		return value
 	end
 
@@ -1810,7 +1910,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end
 		end
 	end
-	return header .. code .. "\n"
+	return header .. opening(code) .. "\n"
 end
 
 -- Compile Taro source to a Luau module and a map from generated positions to source positions.
