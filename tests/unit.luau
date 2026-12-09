@@ -383,7 +383,21 @@ check("(local t [1 2]) (case t [a b] (+ a b))", 3)
 check("(case (values 1 2) (a b) (+ a b))", 3)
 check("(fn f [x] (case x 1 :one _ :other)) (.. (f 1) (f 2))", "oneother")
 assert(not taro.compile("(fn f [x] (case x [a] a _ 0))"):find("function()", 1, true))
-assert(taro.compile("(case 1 _ 1)"):find("if true then", 1, true))
+assert(not taro.compile("(case 1 _ 1)"):find("if", 1, true))
+assert(not taro.compile("(do (case 1 _ (print 1)) (print 2))"):find("do\n\tlocal __taro_tmp1 = 1\n\tdo", 1, true))
+-- Clauses that share leading tests (#30, #32): fall-through to later clauses in each position.
+local shared = "[[1] {:k 2} {:z 3} 4 [5 6] [7 5]]"
+local clauses = "[a b] (if (> a b) :gt :lt) [a] (.. :v a) {:k k} (.. :k k) _ :none"
+check("(fn f [x] (case x " .. clauses .. ")) (local out []) (each [_ x (ipairs " .. shared .. ")] (table.insert out (f x))) (table.concat out \" \")",
+	"v1 k2 none none lt gt")
+check("(local out []) (each [_ x (ipairs " .. shared .. ")] (table.insert out (case x " .. clauses .. "))) (table.concat out \" \")",
+	"v1 k2 none none lt gt")
+check("(local out []) (each [_ x (ipairs " .. shared .. ")] (case x [a b] (table.insert out :two) {:k k} (table.insert out k) _ (table.insert out :none))) (table.concat out \" \")",
+	"none 2 none none two two")
+local grouped = taro.compile("(fn f [x] (case x {:kind :a : r} r {:kind :b : w} w [p q] (+ p q) _ 0))")
+assert(select(2, grouped:gsub("type%(x%) == \"table\"", "")) == 1)
+-- A name used only by the guard is not bound to a local.
+assert(not taro.compile("(fn f [x] (case x (where [a b] (= a b)) :same _ :other))"):find("local a", 1, true))
 rejects("(case)", "case expects a value and pattern/body pairs")
 rejects("(case 1 2)", "case expects a body after each pattern")
 rejects("(case 1 [a & b c] 1)", "& expects one rest pattern at the end")

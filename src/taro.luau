@@ -3,7 +3,8 @@ local Reader = require("./reader")
 local Types = require("./types")
 local Macros = require("./macros")
 type Node = Reader.Node
-type Binding = { target: string, mutable: boolean }
+-- `used` is set when code refers to the name, so case can skip binding unused pattern names.
+type Binding = { target: string, mutable: boolean, used: boolean? }
 type Env = {[string]: Binding}
 -- `readModule` finds the file an `(import-macros :path)` names, relative to the importing file,
 -- and returns its source and filename.
@@ -345,6 +346,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return name
 		end
 		if env[name] then
+			env[name].used = true
 			return env[name].target
 		end
 		if name == "..." then
@@ -356,6 +358,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local first, rest = name:match("^([^.]+)(.*)$")
 		if not first or not rest or not (env[first] or (isIdentifier(first) and first:sub(1, 7) ~= "__taro_")) then
 			return fail(node, "invalid or unbound symbol " .. name)
+		end
+		if env[first] then
+			env[first].used = true
 		end
 		local result = if env[first] then env[first].target else first
 		while rest ~= "" do
@@ -910,10 +915,28 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 
 	type CaseBinding = { name: Node, path: string }
+	-- A test of a case clause. Pure tests have no effects, so clauses can share them.
+	type Test = { code: string, pure: boolean }
 
-	-- One alternative of an or pattern, from its tests joined with `and`.
-	local function orPart(tests: {string}): string
-		return if #tests == 0 then "true" elseif #tests == 1 then tests[1] else "(" .. table.concat(tests, " and ") .. ")"
+	local function joinTests(tests: {Test}): string
+		local codes: {string} = {}
+		for _, test in tests do
+			table.insert(codes, test.code)
+		end
+		return table.concat(codes, " and ")
+	end
+
+	-- Several alternatives as one test that passes when any of them does.
+	local function anyTest(alternatives: {{Test}}): Test
+		local parts: {string} = {}
+		local pure = true
+		for _, tests in alternatives do
+			table.insert(parts, if #tests == 0 then "true" elseif #tests == 1 then tests[1].code else "(" .. joinTests(tests) .. ")")
+			for _, test in tests do
+				pure = pure and test.pure
+			end
+		end
+		return { code = "(" .. table.concat(parts, " or ") .. ")", pure = pure }
 	end
 
 	-- The names a case pattern binds. In match, a name bound outside the pattern is a pin.
@@ -1013,29 +1036,33 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	-- Compile one case pattern against the Luau expression `path`. Tests are joined with `and`;
 	-- each test may index `path` because earlier tests have checked that it is a table.
 	local function casePattern(pattern: Node, path: string, env: Env, pin: boolean,
-		tests: {string}, binds: {CaseBinding}, bound: {[string]: string})
+		tests: {Test}, binds: {CaseBinding}, bound: {[string]: string})
+		local function test(code: string)
+			table.insert(tests, { code = code, pure = true })
+		end
 		local function requireTable()
-			table.insert(tests, "type(" .. path .. ") == \"table\"")
+			test("type(" .. path .. ") == \"table\"")
 		end
 		if pattern.kind == "number" or pattern.kind == "string" then
-			table.insert(tests, path .. " == " .. emit(pattern, env))
+			test(path .. " == " .. emit(pattern, env))
 		elseif pattern.kind == "symbol" then
 			local name = pattern.value
 			if (name:sub(1, 1) == ":" and #name > 1) or literals[name] then
-				table.insert(tests, path .. " == " .. emit(pattern, env))
+				test(path .. " == " .. emit(pattern, env))
 			elseif name ~= "_" then
 				local nilable = name:sub(1, 1) == "?" and #name > 1
 				local real = if nilable then name:sub(2) else name
 				local id = rename(pattern, real)
 				if bound[real] then
 					-- A repeated name must match the same value each time.
-					table.insert(tests, path .. " == " .. bound[real])
+					test(path .. " == " .. bound[real])
 				elseif pin and env[real] and not nilable then
-					table.insert(tests, path .. " == " .. env[real].target)
+					env[real].used = true
+					test(path .. " == " .. env[real].target)
 				else
 					bind(id, {}, false) -- validates the name
 					if not nilable then
-						table.insert(tests, path .. " ~= nil")
+						test(path .. " ~= nil")
 					end
 					bound[real] = path
 					table.insert(binds, { name = id, path = path })
@@ -1091,21 +1118,22 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if #pattern.items ~= 2 then
 				fail(pattern, "(= value) expects one value")
 			end
-			table.insert(tests, path .. " == " .. emit(pattern.items[2], env))
+			local value = emit(pattern.items[2], env)
+			table.insert(tests, { code = path .. " == " .. value, pure = pure(pattern.items[2], env, value) })
 		elseif isForm(pattern, "where") then
 			fail(pattern, "where must wrap a whole case clause pattern")
 		elseif isForm(pattern, "or") then
 			-- Alternatives that bind no names: one test that any of them passes.
-			local parts: {string} = {}
+			local alternatives: {{Test}} = {}
 			for i = 2, #pattern.items do
-				local alternative: {string}, names: {CaseBinding} = {}, {}
+				local alternative: {Test}, names: {CaseBinding} = {}, {}
 				casePattern(pattern.items[i], path, env, pin, alternative, names, table.clone(bound))
 				if #names > 0 then
 					fail(pattern.items[i], "internal error: or alternative binds names")
 				end
-				table.insert(parts, orPart(alternative))
+				table.insert(alternatives, alternative)
 			end
-			table.insert(tests, "(" .. table.concat(parts, " or ") .. ")")
+			table.insert(tests, anyTest(alternatives))
 		else
 			fail(pattern, "expected a case pattern")
 		end
@@ -1159,30 +1187,31 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		for _, clause in clauses do
 			measure(clause.pattern)
 		end
-		local lines: {string} = {}
+		local setup: {string} = {}
 		local values: {string} = {}
 		local subject = items[2]
 		local binding = if subject.kind == "symbol" then env[subject.value] else nil
 		if count == 1 and binding and binding.target ~= "..." then
+			binding.used = true
 			values[1] = binding.target
 		else
 			for i = 1, count do
 				values[i] = temporary()
 			end
 			local value = if count > 1 then multiValue(subject, env) else emit(subject, env)
-			table.insert(lines, "local " .. table.concat(values, ", ") .. " = " .. (if value == "" then "nil" else value))
+			table.insert(setup, "local " .. table.concat(values, ", ") .. " = " .. (if value == "" then "nil" else value))
 		end
 
 		-- A top-level pattern may match several values, or be an or of such patterns.
-		local function clauseTests(pattern: Node, tests: {string}, binds: {CaseBinding}, bound: {[string]: string})
+		local function clauseTests(pattern: Node, tests: {Test}, binds: {CaseBinding}, bound: {[string]: string})
 			if isForm(pattern, "or") then
-				local parts: {string} = {}
+				local alternatives: {{Test}} = {}
 				for i = 2, #pattern.items do
-					local alternative: {string} = {}
+					local alternative: {Test} = {}
 					clauseTests(pattern.items[i], alternative, {}, table.clone(bound))
-					table.insert(parts, orPart(alternative))
+					table.insert(alternatives, alternative)
 				end
-				table.insert(tests, "(" .. table.concat(parts, " or ") .. ")")
+				table.insert(tests, anyTest(alternatives))
 			elseif multiPattern(pattern) then
 				for j, item in pattern.items do
 					casePattern(item, values[j], env, pin, tests, binds, bound)
@@ -1192,11 +1221,13 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end
 		end
 
-		local code = ""
+		-- Each clause becomes an arm: its tests, then its body. An arm with no tests always
+		-- matches, so the clauses after it never run. A group holds arms that share tests.
+		type Arm = { tests: {Test}, code: string?, arms: {Arm}? }
+		local arms: {Arm} = {}
 		local exhaustive = false
 		for _, clause in clauses do
-			local guards = clause.guards
-			local tests: {string}, binds: {CaseBinding}, bound: {[string]: string} = {}, {}, {}
+			local tests: {Test}, binds: {CaseBinding}, bound: {[string]: string} = {}, {}, {}
 			-- Tests run only when the clauses before fail, so they cannot hoist statements.
 			unhoisted(function()
 				clauseTests(clause.pattern, tests, binds, bound)
@@ -1205,35 +1236,148 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				for _, entry in binds do
 					guardEnv[entry.name.value] = { target = entry.path, mutable = false }
 				end
-				for _, guard in guards do
-					table.insert(tests, emit(guard, guardEnv))
+				for _, guard in clause.guards do
+					table.insert(tests, { code = emit(guard, guardEnv), pure = false })
 				end
 				return ""
 			end)
+			-- Only the names that the body uses become locals, so strict Luau sees none unused.
 			local branchEnv = table.clone(env)
-			local prelude: {string} = {}
+			local locals: {{ target: string, binding: Binding, path: string }} = {}
 			for _, entry in binds do
-				table.insert(prelude, "local " .. bind(entry.name, branchEnv, false) .. " = " .. entry.path)
+				local target = bind(entry.name, branchEnv, false)
+				table.insert(locals, { target = target, binding = branchEnv[entry.name.value], path = entry.path })
 			end
-			local inner = withPrelude(prelude, body({clause.body}, 1, branchEnv, tail))
-			local opening = if #tests == 0 and code ~= "" then "else"
-				elseif #tests == 0 then "if true then"
-				else (if code == "" then "if " else "elseif ") .. table.concat(tests, " and ") .. " then"
-			code ..= (if code == "" then "" else "\n") .. opening .. (if inner ~= "" then "\n" .. indent(inner) else "")
+			local inner = body({clause.body}, 1, branchEnv, tail)
+			local prelude: {string} = {}
+			for _, entry in locals do
+				if entry.binding.used then
+					table.insert(prelude, "local " .. entry.target .. " = " .. entry.path)
+				end
+			end
+			table.insert(arms, { tests = tests, code = withPrelude(prelude, inner) })
 			if #tests == 0 then
 				exhaustive = true
 				break
 			end
 		end
+
+		-- Consecutive arms that start with the same pure tests share them in a group, so each
+		-- test runs once and strict Luau refines the value once for all of the group's arms.
+		local function sameTest(a: Test?, b: Test?): boolean
+			return a ~= nil and b ~= nil and a.pure and b.pure and a.code == b.code
+		end
+		local function group(list: {Arm}): {Arm}
+			local result: {Arm} = {}
+			local i = 1
+			while i <= #list do
+				local first = list[i].tests[1]
+				local j = i
+				while j < #list and sameTest(first, list[j + 1].tests[1]) do
+					j += 1
+				end
+				if j == i then
+					table.insert(result, list[i])
+				else
+					local shared = 1
+					while true do
+						local candidate = list[i].tests[shared + 1]
+						local all = candidate ~= nil
+						for k = i + 1, j do
+							all = all and sameTest(candidate, list[k].tests[shared + 1])
+						end
+						if not all then
+							break
+						end
+						shared += 1
+					end
+					local members: {Arm} = {}
+					for k = i, j do
+						local tests = list[k].tests
+						table.insert(members, { tests = table.move(tests, shared + 1, #tests, 1, {}), code = list[k].code })
+					end
+					table.insert(result, { tests = table.move(list[i].tests, 1, shared, 1, {}), arms = group(members) })
+				end
+				i = j + 1
+			end
+			return result
+		end
+
+		local lines: {string} = table.clone(setup)
+		local scoped = #setup > 0
+		-- Emit arms as an if chain; `miss` is a statement to run when none matches. A group
+		-- whose arms all fail falls through to the arms after it. In a tail case every arm
+		-- returns, so the chain can end there and continue in a new if; elsewhere a flag
+		-- records the miss.
+		local function chain(list: {Arm}, miss: string?, nested: boolean): string
+			local out: {string} = {}
+			local current: string = ""
+			local function close(otherwise: string?)
+				if otherwise and #current > 0 then
+					current ..= "\nelse\n" .. indent(otherwise)
+				end
+				if #current > 0 then
+					table.insert(out, current .. "\nend")
+				elseif otherwise then
+					table.insert(out, otherwise)
+				end
+				current = ""
+			end
+			local function branch(condition: string, code: string)
+				current ..= (if current == "" then "if " else "\nelseif ") .. condition .. " then"
+					.. (if code ~= "" then "\n" .. indent(code) else "")
+			end
+			for index, arm in list do
+				local armArms = arm.arms
+				if #arm.tests == 0 then
+					local code = arm.code or ""
+					if #current > 0 then
+						current ..= "\nelse" .. (if code ~= "" then "\n" .. indent(code) else "")
+						close()
+					elseif tail == true or nested or scoped then
+						table.insert(out, code)
+					elseif code ~= "" then
+						table.insert(out, block("do", code))
+					end
+					return table.concat(out, "\n")
+				elseif not armArms then
+					branch(joinTests(arm.tests), arm.code or "")
+				else
+					local last = index == #list
+					local covered = false
+					for _, member in armArms do
+						covered = covered or #member.tests == 0
+					end
+					if last or covered then
+						branch(joinTests(arm.tests), chain(armArms, if last then miss else nil, true))
+					elseif tail == true then
+						branch(joinTests(arm.tests), chain(armArms, nil, true))
+						close()
+					else
+						local flag = temporary()
+						table.insert(lines, "local " .. flag .. " = false")
+						scoped = true
+						branch(joinTests(arm.tests), chain(armArms, flag .. " = true", true))
+						close(flag .. " = true")
+						table.insert(out, block("if " .. flag .. " then", chain(table.move(list, index + 1, #list, 1, {}), miss, true)))
+						return table.concat(out, "\n")
+					end
+				end
+			end
+			close(miss)
+			return table.concat(out, "\n")
+		end
+
+		local code = chain(group(arms), nil, false)
 		if code ~= "" then
-			table.insert(lines, code .. "\nend")
+			table.insert(lines, code)
 		end
 		if tail == true and not exhaustive then
 			table.insert(lines, "return nil")
 		end
 		local result = table.concat(lines, "\n")
 		-- Keep the temporaries scoped to the case when it is not the last statement.
-		return if tail == true or #values == 0 or values[1] == (binding and binding.target) then result else block("do", result)
+		return if tail == true or not scoped then result else block("do", result)
 	end
 
 	local function setTarget(target: Node, env: Env): string

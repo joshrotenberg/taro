@@ -1,0 +1,33 @@
+; Tagged unions with singleton types, matched with case.
+(type-alias Shape (| {:kind :circle :r number}
+                     {:kind :rect :w number :h number}
+                     {:kind :tri :a number :b number :c number}))
+
+(fn area [shape: Shape] -> number
+  (case shape
+    {:kind :circle : r} (* math.pi r r)
+    {:kind :rect : w : h} (* w h)
+    ; Heron's formula
+    {:kind :tri : a : b : c} (let [s (/ (+ a b c) 2)]
+                               (math.sqrt (* s (- s a) (- s b) (- s c))))
+    ; Luau cannot tell that the clauses cover Shape, so a fallback keeps the result a number.
+    _ (error "unknown shape")))
+
+(fn describe [shape: Shape] -> string
+  (case shape
+    (where {:kind :rect : w : h} (= w h)) "square"
+    {:kind (or :rect :tri)} "polygon"
+    _ "round"))
+
+(local shapes: [Shape]
+  [{:kind :circle :r 1}
+   {:kind :rect :w 2 :h 2}
+   {:kind :rect :w 2 :h 5}
+   {:kind :tri :a 3 :b 4 :c 5}])
+
+(var total 0)
+(each [_ shape (ipairs shapes)]
+  (local a (area shape))
+  (set total (+ total a))
+  (print (string.format "%-8s %-7s %6.2f" shape.kind (describe shape) a)))
+(print (string.format "total %.2f" total))

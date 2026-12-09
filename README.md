@@ -101,6 +101,7 @@ Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `w
 | [`words.taro`](examples/words.taro) | Module tables, `each` over iterators, `set` on fields |
 | [`rpn.taro`](examples/rpn.taro) | A calculator: macros, multiple values, nested `case`, `pcall` results |
 | [`json.taro`](examples/json.taro) | A JSON encoder: recursion, string escapes, sorting |
+| [`shapes.taro`](examples/shapes.taro) | A tagged union of singleton types, matched with `case` and `where` |
 | [`life.taro`](examples/life.taro) | Game of Life: `(native)`, nested arrays, `continue`, destructuring in `each` |
 | [`inventory/`](examples/inventory) | Two modules, `require`, `export-type` |
 

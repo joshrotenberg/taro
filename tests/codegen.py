@@ -165,7 +165,9 @@ class CodegenTests(unittest.TestCase):
                    (label :b) (label 2) (label 9) (positive [:done 4]) (positive [:ok -1]))
         """)
         code = target.read_text()
-        self.assertIn('if type(shape) == "table" and shape.kind == "circle" and shape.r ~= nil then', code)
+        # Clauses share the table test, so strict Luau refines the union once (#30).
+        self.assertIn('if type(shape) == "table" then\n\t\tif shape.kind == "circle" and shape.r ~= nil then', code)
+        self.assertEqual(code.count('type(shape) == "table"'), 1)
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["3", "6", "ok", "1", "err", "3", "5", "0",
@@ -336,8 +338,10 @@ class CodegenTests(unittest.TestCase):
         )
         json = ('{"name":"Taro","nested":{"empty":[],"n":-3},"note":"says \\"hi\\"\\n\\ttab",'
                 '"stable":false,"tags":["lisp","luau"],"version":0.1}\n')
+        shapes = ("circle   round     3.14\nrect     square    4.00\nrect     polygon  10.00\n"
+                  "tri      polygon   6.00\ntotal 23.14\n")
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n"),
-                               ("life", life), ("rpn", rpn), ("json", json)]:
+                               ("life", life), ("rpn", rpn), ("json", json), ("shapes", shapes)]:
             with self.subTest(example=name):
                 target = self.compile((ROOT / "examples" / f"{name}.taro").read_text())
                 run("luau-analyze", target)
