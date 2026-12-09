@@ -218,11 +218,15 @@ class CodegenTests(unittest.TestCase):
             (table.sort names)
             (local best: string (accumulate [best "" name score (pairs scores) &until (= best :bo)]
                                   (if (> score (or (. scores best) 0)) name best)))
+            (fn range [xs: [number]] -> (values number number)
+              (accumulate [(lo: number hi: number) (values math.huge (- math.huge)) _ x (ipairs xs)]
+                (values (math.min lo x) (math.max hi x))))
+            (local (lo hi) (range [4 1 8]))
             (print (table.concat names ",") (total (squares 3))
-                   (faccumulate [n 1 i 1 5] (* n i)) (# best))
+                   (faccumulate [n 1 i 1 5] (* n i)) (# best) (.. lo "-" hi))
         """)
         run("luau-analyze", target)
-        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["bo,cy", "14", "120", "2"])
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["bo,cy", "14", "120", "2", "1-8"])
         wrong = self.compile("""
             (local xs [1 2 3])
             (local labels: [string] (icollect [_ x (ipairs xs)] (* x 2)))
