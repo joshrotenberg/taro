@@ -1,0 +1,792 @@
+--!strict
+local Reader = require("./reader")
+local Types = require("./types")
+type Node = Reader.Node
+type Binding = { target: string, mutable: boolean }
+type Env = {[string]: Binding}
+export type Options = { native: boolean? }
+
+local infix: {[string]: string} = {
+	["+"] = "+", ["-"] = "-", ["*"] = "*", ["/"] = "/", ["//"] = "//",
+	["%"] = "%", ["^"] = "^", [".."] = "..", ["="] = "==", ["~="] = "~=",
+	["<"] = "<", ["<="] = "<=", [">"] = ">", [">="] = ">=",
+	["and"] = "and", ["or"] = "or",
+}
+local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = true, ["<="] = true, [">"] = true, [">="] = true, ["^"] = true }
+local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
+-- Heads with compiler meaning. Every other list is a call.
+local special: {[string]: boolean} = {}
+for name in ("if when fn do let local var set while for each native type-alias not # . :: -> :"):gmatch("%S+") do
+	special[name] = true
+end
+-- Statement forms that need a function body when they appear inside an expression.
+local blockForms: {[string]: boolean} = {}
+for name in ("do let when while for each set"):gmatch("%S+") do
+	blockForms[name] = true
+end
+local isIdentifier = Types.identifier
+
+local escapes: {[string]: string} = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+
+local function quote(value: string): string
+	local escaped = value:gsub('[%c"\\]', function(ch)
+		return escapes[ch] or ("\\%03d"):format(string.byte(ch))
+	end)
+	return '"' .. escaped .. '"'
+end
+
+local function token(node: Node?, value: string): boolean
+	return node ~= nil and node.kind == "symbol" and node.value == value
+end
+
+local function isForm(node: Node, name: string): boolean
+	return node.kind == "list" and token(node.items[1], name)
+end
+
+local function isCall(node: Node): boolean
+	local head = if node.kind == "list" then node.items[1] else nil
+	if not head then
+		return false
+	end
+	return head.kind ~= "symbol" or head.value == ":" or not (special[head.value] or infix[head.value])
+end
+
+-- True when a form compiles to a Luau expression without a function wrapper.
+local function simple(node: Node): boolean
+	local head = if node.kind == "list" then node.items[1] else nil
+	if not head or head.kind ~= "symbol" then
+		return true
+	end
+	local op = head.value
+	if blockForms[op] or op == "local" or op == "var" or op == "type-alias" then
+		return false
+	elseif op == "fn" then
+		local name = node.items[if token(node.items[2], "@native") then 3 else 2]
+		return not (name and name.kind == "symbol")
+	elseif op == "if" then
+		for i = 3, #node.items do
+			if not simple(node.items[i]) then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function indent(text: string): string
+	return "\t" .. text:gsub("\n", "\n\t")
+end
+
+-- Wrap a statement list in a Luau block such as `while c do ... end`.
+local function block(opening: string, inner: string): string
+	return opening .. (if inner ~= "" then "\n" .. indent(inner) else "") .. "\nend"
+end
+
+-- A statement that starts with "(" would continue the previous line's expression.
+local function statementText(code: string): string
+	return if code:sub(1, 1) == "(" then ";" .. code else code
+end
+
+-- Luau allows a name or a parenthesized expression before a call or an index.
+local function prefixExpression(text: string): string
+	if text:match("^[A-Za-z_(]") and not literals[text] then
+		return text
+	end
+	return "(" .. text .. ")"
+end
+
+local function compile(source: string, filename: string?, options: Options?): string
+	local path = filename or "<input>"
+	local forms = Reader.read(source, path)
+	local emit: (Node, Env) -> string
+	local statement: (Node, Env, boolean) -> string
+
+	local function fail(node: Node, message: string): never
+		error(("%s:%d:%d: %s"):format(path, node.line, node.column, message), 0)
+	end
+
+	local function rename(node: Node, value: string): Node
+		local copy = table.clone(node)
+		copy.value = value
+		return copy
+	end
+
+	-- Compile items[start..] as a block. A tail block returns the value of its last form.
+	local function body(items: {Node}, start: number, env: Env, tail: boolean): string
+		local lines: {string} = {}
+		for i = start, #items do
+			local code = statement(items[i], env, tail and i == #items)
+			if code ~= "" then
+				table.insert(lines, code)
+			end
+		end
+		if #lines == 0 and tail then
+			return "return nil"
+		end
+		return table.concat(lines, "\n")
+	end
+
+	local function bind(node: Node, env: Env, mutable: boolean): string
+		local name = node.value
+		if node.kind ~= "symbol" or literals[name] or not name:match("^[A-Za-z_][A-Za-z_0-9?!%-]*$") then
+			fail(node, "expected a binding name")
+		end
+		if special[name] or infix[name] then
+			fail(node, "cannot bind reserved form " .. name)
+		end
+		-- Reserve this namespace for encoded identifiers and discarded values.
+		local target = name
+		if not isIdentifier(name) or name:sub(1, 7) == "__taro_" then
+			target = "__taro_" .. name:gsub(".", function(ch)
+				return ("%02x"):format(string.byte(ch))
+			end)
+		end
+		env[name] = { target = target, mutable = mutable }
+		return target
+	end
+
+	local function symbol(node: Node, env: Env): string
+		local name = node.value
+		if name:sub(1, 1) == ":" and #name > 1 then
+			return quote(name:sub(2))
+		end
+		if literals[name] then
+			return name
+		end
+		if env[name] then
+			return env[name].target
+		end
+		if name:match("^[^:]+:[^:]+$") then
+			return fail(node, "method reference " .. name .. " must be called")
+		end
+		local first, rest = name:match("^([^.]+)(.*)$")
+		if not first or not rest or not (env[first] or (isIdentifier(first) and first:sub(1, 7) ~= "__taro_")) then
+			return fail(node, "invalid or unbound symbol " .. name)
+		end
+		local result = if env[first] then env[first].target else first
+		while rest ~= "" do
+			local field, tail = rest:match("^%.([A-Za-z_][A-Za-z_0-9%-]*)(.*)$")
+			if not field or not tail then
+				return fail(node, "invalid field in " .. name)
+			end
+			result ..= if isIdentifier(field) then "." .. field else "[" .. quote(field) .. "]"
+			rest = tail
+		end
+		return result
+	end
+
+	-- A trailing colon consumes the next form as a type, including compound types.
+	local function typedBinding(items: {Node}, index: number): (Node, string, number)
+		local name = items[index]
+		if name.kind ~= "symbol" or name.value:sub(-1) ~= ":" then
+			return name, "", index + 1
+		end
+		if not items[index + 1] then
+			fail(name, "expected a type after ':'")
+		end
+		return rename(name, name.value:sub(1, -2)), ": " .. Types.emit(items[index + 1], path), index + 2
+	end
+
+	-- Like typedBinding, but a vector or map pattern takes its type after a separate ':'.
+	local function bindingEntry(items: {Node}, index: number): (Node, string, number)
+		local node = items[index]
+		if node.kind ~= "vector" and node.kind ~= "map" then
+			return typedBinding(items, index)
+		end
+		if not token(items[index + 1], ":") then
+			return node, "", index + 1
+		end
+		if not items[index + 2] then
+			fail(items[index + 1], "expected a type after ':'")
+		end
+		return node, ": " .. Types.emit(items[index + 2], path), index + 3
+	end
+
+	local temporaries = 0
+	local function temporary(): string
+		temporaries += 1
+		return "__taro_tmp" .. temporaries
+	end
+
+	local destructureFields: (Node, string, Env, boolean, {string}, {[string]: boolean}) -> ()
+
+	-- Bind a name or pattern to the Luau expression `value`, appending declarations to `lines`.
+	local function destructure(pattern: Node, value: string, annotation: string, env: Env, mutable: boolean,
+		lines: {string}, seen: {[string]: boolean}, nested: boolean)
+		if pattern.kind == "symbol" then
+			if nested and pattern.value == "_" then
+				return
+			end
+			local target = bind(pattern, env, mutable)
+			if seen[target] then
+				fail(pattern, "duplicate binding " .. pattern.value)
+			end
+			seen[target] = true
+			table.insert(lines, "local " .. target .. annotation .. " = " .. value)
+			return
+		elseif pattern.kind ~= "vector" and pattern.kind ~= "map" then
+			fail(pattern, "expected a binding name or a destructuring pattern")
+		end
+		local source = temporary()
+		table.insert(lines, "local " .. source .. annotation .. " = " .. value)
+		destructureFields(pattern, source, env, mutable, lines, seen)
+	end
+
+	local function field(source: string, name: string): string
+		return source .. (if isIdentifier(name) then "." .. name else "[" .. quote(name) .. "]")
+	end
+
+	destructureFields = function(pattern: Node, source: string, env: Env, mutable: boolean,
+		lines: {string}, seen: {[string]: boolean})
+		local items = pattern.items
+		local entries: {{pattern: Node, annotation: string, value: string}} = {}
+		local i = 1
+		if pattern.kind == "vector" then
+			local position = 1
+			while i <= #items do
+				local item = items[i]
+				if token(item, "&as") then
+					local whole = items[i + 1]
+					if not whole or whole.kind ~= "symbol" or items[i + 2] then
+						fail(item, "&as expects one name at the end of a pattern")
+					end
+					table.insert(entries, { pattern = whole, annotation = "", value = source })
+					i += 2
+				elseif token(item, "&") then
+					if not items[i + 1] then
+						fail(item, "& expects a rest pattern")
+					end
+					local rest, annotation, nextIndex = bindingEntry(items, i + 1)
+					if items[nextIndex] and not token(items[nextIndex], "&as") then
+						fail(item, "& expects one rest pattern at the end")
+					end
+					local value = "{table.unpack(" .. source .. ", " .. position .. ")}"
+					table.insert(entries, { pattern = rest, annotation = annotation, value = value })
+					i = nextIndex
+				else
+					local child, annotation, nextIndex = bindingEntry(items, i)
+					table.insert(entries, { pattern = child, annotation = annotation, value = source .. "[" .. position .. "]" })
+					position += 1
+					i = nextIndex
+				end
+			end
+		else
+			-- Keys are compiled before any name in this pattern is bound.
+			while i <= #items do
+				local key = items[i]
+				if not items[i + 1] then
+					fail(key, "map pattern expects key/pattern pairs")
+				end
+				local child, annotation, nextIndex = bindingEntry(items, i + 1)
+				local value: string
+				if token(key, "&as") then
+					value = source
+				elseif token(key, ":") then
+					if child.kind ~= "symbol" then
+						fail(key, "':' shorthand expects a name")
+					end
+					value = field(source, child.value)
+				elseif key.kind == "symbol" and key.value:match("^:.") then
+					value = field(source, key.value:sub(2))
+				else
+					value = source .. "[" .. emit(key, env) .. "]"
+				end
+				table.insert(entries, { pattern = child, annotation = annotation, value = value })
+				i = nextIndex
+			end
+		end
+		for _, entry in entries do
+			destructure(entry.pattern, entry.value, entry.annotation, env, mutable, lines, seen, true)
+		end
+	end
+
+	local function withPrelude(prelude: {string}, code: string): string
+		if #prelude == 0 then
+			return code
+		end
+		return table.concat(prelude, "\n") .. (if code ~= "" then "\n" .. code else "")
+	end
+
+	local function declarationName(node: Node): (Node, string)
+		local base, parameters = node.value:match("^([^<>]+)<([^<>]*)>$")
+		if not base or not parameters then
+			return node, ""
+		end
+		local names = parameters:split(",")
+		local seen: {[string]: boolean} = {}
+		for _, name in names do
+			if not Types.typeName(name) or seen[name] then
+				fail(node, "invalid or duplicate generic parameter '" .. name .. "'")
+			end
+			seen[name] = true
+		end
+		return rename(node, base), "<" .. table.concat(names, ", ") .. ">"
+	end
+
+	local function fnName(node: Node): Node?
+		local candidate = node.items[if token(node.items[2], "@native") then 3 else 2]
+		return if candidate and candidate.kind == "symbol" then candidate else nil
+	end
+
+	-- `header` is "function", "local function f" or "function t.f"; a method header binds self.
+	local function fn(node: Node, env: Env, header: string, generics: string, named: boolean, method: boolean): string
+		local items = node.items
+		local native = token(items[2], "@native")
+		local index = if native then 3 else 2
+		if named then
+			index += 1
+		end
+		local params = items[index]
+		if not params or params.kind ~= "vector" then
+			fail(node, "fn expects a parameter vector")
+		end
+		local scope = table.clone(env)
+		if method then
+			scope.self = { target = "self", mutable = false }
+		end
+		local names: {string}, seen: {[string]: boolean}, prelude: {string} = {}, {}, {}
+		local i = 1
+		while i <= #params.items do
+			local param, annotation, nextIndex = bindingEntry(params.items, i)
+			local target: string
+			if param.kind == "vector" or param.kind == "map" then
+				target = temporary()
+				destructureFields(param, target, scope, false, prelude, seen)
+			else
+				target = bind(param, scope, false)
+				if seen[target] or (method and target == "self") then
+					fail(param, "duplicate parameter " .. param.value)
+				end
+				seen[target] = true
+			end
+			table.insert(names, target .. annotation)
+			i = nextIndex
+		end
+		local start = index + 1
+		local resultType = ""
+		if token(items[start], "->") then
+			if not items[start + 1] then
+				fail(items[start], "expected a return type after '->'")
+			end
+			resultType = ": " .. Types.emit(items[start + 1], path)
+			start += 2
+		end
+		local prefix = if native then "@native " else ""
+		return block(prefix .. header .. generics .. "(" .. table.concat(names, ", ") .. ")" .. resultType,
+			withPrelude(prelude, body(items, start, scope, true)))
+	end
+
+	local function operation(node: Node, env: Env, op: string): string
+		local items = node.items
+		local n = #items - 1
+		if n == 1 and (op == "-" or op == "not" or op == "#") then
+			return "(" .. op .. " " .. emit(items[2], env) .. ")"
+		end
+		if op == "not" or op == "#" or n < 2 or (binaryOnly[op] and n ~= 2) then
+			fail(node, "wrong number of operands for " .. op)
+		end
+		local parts: {string} = {}
+		for i = 2, #items do
+			table.insert(parts, emit(items[i], env))
+		end
+		return "(" .. table.concat(parts, " " .. infix[op] .. " ") .. ")"
+	end
+
+	-- Expand (-> x (f a) g) into (g (f x a)).
+	local function threaded(node: Node): Node
+		local items = node.items
+		if #items < 2 then
+			return fail(node, "-> expects a starting value")
+		end
+		local value: Node = items[2]
+		for i = 3, #items do
+			local step = items[i]
+			local head = if step.kind == "list" then step.items[1] else step
+			if not head then
+				return fail(step, "empty threading step")
+			end
+			local call: {Node} = {head, value}
+			if step.kind == "list" then
+				for j = 2, #step.items do
+					table.insert(call, step.items[j])
+				end
+			end
+			value = { kind = "list", items = call, value = "", line = step.line, column = step.column }
+		end
+		return value
+	end
+
+	local function methodName(node: Node?, at: Node): string
+		local name = if node and node.kind == "string" then node.value
+			elseif node and node.kind == "symbol" and node.value:sub(1, 1) == ":" then node.value:sub(2)
+			else nil
+		if not name or not isIdentifier(name) then
+			return fail(node or at, "expected a method name such as :push")
+		end
+		return name
+	end
+
+	-- A call without the surrounding parentheses, so it can be a statement or keep every result.
+	local function call(node: Node, env: Env): string
+		local items = node.items
+		local head = items[1]
+		local object, method, first = nil, nil, 2
+		if token(head, ":") then
+			if not items[2] then
+				fail(node, ": expects an object and a method name")
+			end
+			object, method, first = emit(items[2], env), methodName(items[3], node), 4
+		elseif head.kind == "symbol" then
+			local owner, name = head.value:match("^([^:]+):([^:]+)$")
+			if owner and name then
+				object, method = symbol(rename(head, owner), env), methodName(rename(head, ":" .. name), head)
+			end
+		end
+		local args: {string} = {}
+		for i = first, #items do
+			table.insert(args, emit(items[i], env))
+		end
+		local callee = if object and method then prefixExpression(object) .. ":" .. method else prefixExpression(emit(head, env))
+		return callee .. "(" .. table.concat(args, ", ") .. ")"
+	end
+
+	local function rawExpression(node: Node, env: Env): string
+		if isForm(node, "->") then
+			return rawExpression(threaded(node), env)
+		end
+		return if isCall(node) then call(node, env) else emit(node, env)
+	end
+
+	local function scopedBody(node: Node, env: Env, tail: boolean): string
+		local scope = table.clone(env)
+		if isForm(node, "do") then
+			return body(node.items, 2, scope, tail)
+		end
+
+		local bindings = node.items[2]
+		if not bindings or bindings.kind ~= "vector" then
+			return fail(node, "let expects a vector of name/value pairs")
+		end
+		local lines: {string} = {}
+		local i = 1
+		while i <= #bindings.items do
+			local pattern, annotation, valueAt = bindingEntry(bindings.items, i)
+			if not bindings.items[valueAt] then
+				return fail(node, "let expects a value for each binding")
+			end
+			local value = emit(bindings.items[valueAt], scope)
+			destructure(pattern, value, annotation, scope, false, lines, {}, false)
+			i = valueAt + 1
+		end
+		local rest = body(node.items, 3, scope, tail)
+		if rest ~= "" then
+			table.insert(lines, rest)
+		end
+		return table.concat(lines, "\n")
+	end
+
+	local function ifExpression(node: Node, env: Env): string
+		local items = node.items
+		if #items < 3 then
+			fail(node, "if expects a condition and a value")
+		end
+		local code = "(if " .. emit(items[2], env) .. " then " .. emit(items[3], env)
+		local i = 4
+		while items[i + 1] do
+			code ..= " elseif " .. emit(items[i], env) .. " then " .. emit(items[i + 1], env)
+			i += 2
+		end
+		return code .. " else " .. (if items[i] then emit(items[i], env) else "nil") .. ")"
+	end
+
+	local function ifStatement(node: Node, env: Env, tail: boolean): string
+		local items = node.items
+		if #items < 3 then
+			fail(node, "if expects a condition and a value")
+		end
+		-- One return keeps Luau's inferred result type a union such as number?.
+		if tail and simple(node) then
+			return "return " .. ifExpression(node, env)
+		end
+		local function branch(opening: string, at: Node): string
+			local inner = body({at}, 1, table.clone(env), tail)
+			return opening .. (if inner ~= "" then "\n" .. indent(inner) else "")
+		end
+		local code = branch("if " .. emit(items[2], env) .. " then", items[3])
+		local i = 4
+		while items[i + 1] do
+			code ..= "\n" .. branch("elseif " .. emit(items[i], env) .. " then", items[i + 1])
+			i += 2
+		end
+		if items[i] then
+			code ..= "\n" .. branch("else", items[i])
+		end
+		code ..= "\nend"
+		return if tail and not items[i] then code .. "\nreturn nil" else code
+	end
+
+	local function setStatement(node: Node, env: Env): string
+		local items = node.items
+		if #items ~= 3 then
+			fail(node, "set expects a target and a value")
+		end
+		local target = items[2]
+		local value = emit(items[3], env)
+		local lhs: string
+		if target.kind == "symbol" and (target.value:sub(1, 1) == ":" or literals[target.value]) then
+			return fail(target, "set expects a var, a field or a (. table key) target")
+		elseif target.kind == "symbol" and not target.value:find(".", 1, true) then
+			local binding = env[target.value]
+			if not binding then
+				fail(target, "cannot set unbound name " .. target.value)
+			elseif not binding.mutable then
+				fail(target, "cannot set " .. target.value .. "; declare it with var")
+			end
+			lhs = binding.target
+		elseif target.kind == "symbol" then
+			lhs = symbol(target, env)
+		elseif isForm(target, ".") then
+			lhs = emit(target, env)
+		else
+			return fail(target, "set expects a var, a field or a (. table key) target")
+		end
+		return statementText(lhs .. " = " .. value)
+	end
+
+	local function loopSpec(node: Node, name: string): Node
+		local spec = node.items[2]
+		if not spec or spec.kind ~= "vector" then
+			return fail(node, name .. " expects a binding vector")
+		end
+		return spec
+	end
+
+	local function forStatement(node: Node, env: Env): string
+		local spec = loopSpec(node, "for")
+		if not spec.items[1] then
+			fail(spec, "for expects [name start stop step?]")
+		end
+		local id, annotation, at = typedBinding(spec.items, 1)
+		local count = #spec.items - at + 1
+		if count ~= 2 and count ~= 3 then
+			fail(spec, "for expects [name start stop step?]")
+		end
+		local bounds: {string} = {}
+		for i = at, #spec.items do
+			table.insert(bounds, emit(spec.items[i], env))
+		end
+		local scope = table.clone(env)
+		local name = bind(id, scope, false)
+		return block("for " .. name .. annotation .. " = " .. table.concat(bounds, ", ") .. " do",
+			body(node.items, 3, scope, false))
+	end
+
+	local function eachStatement(node: Node, env: Env): string
+		local spec = loopSpec(node, "each")
+		local count = #spec.items
+		local entries: {{name: Node, annotation: string}} = {}
+		local i = 1
+		while i < count do
+			local id, annotation, nextIndex = bindingEntry(spec.items, i)
+			if nextIndex > count then
+				fail(spec, "each expects an iterator after its bindings")
+			end
+			table.insert(entries, { name = id, annotation = annotation })
+			i = nextIndex
+		end
+		if #entries == 0 or i ~= count then
+			fail(spec, "each expects [name ... iterator]")
+		end
+		-- An unparenthesized call keeps every result, such as the three that pairs returns.
+		local iterator = rawExpression(spec.items[count], env)
+		local scope = table.clone(env)
+		local names: {string}, seen: {[string]: boolean}, prelude: {string} = {}, {}, {}
+		for _, entry in entries do
+			local target: string
+			if entry.name.kind == "vector" or entry.name.kind == "map" then
+				target = temporary()
+				destructureFields(entry.name, target, scope, false, prelude, seen)
+			else
+				target = bind(entry.name, scope, false)
+				if seen[target] then
+					fail(entry.name, "duplicate binding " .. entry.name.value)
+				end
+				seen[target] = true
+			end
+			table.insert(names, target .. entry.annotation)
+		end
+		return block("for " .. table.concat(names, ", ") .. " in " .. iterator .. " do",
+			withPrelude(prelude, body(node.items, 3, scope, false)))
+	end
+
+	-- Declare (fn name ...), (fn t.name ...) or (fn t:name ...) in the current block.
+	local function fnStatement(node: Node, declared: Node, env: Env): (string, string)
+		local id, generics = declarationName(declared)
+		local owner, separator, field = id.value:match("^(.+)([.:])([^.:]+)$")
+		if not owner or not separator or not field then
+			local name = bind(id, env, false)
+			return fn(node, env, "local function " .. name, generics, true, false), name
+		end
+		local base = symbol(rename(id, owner), env)
+		local valid = isIdentifier(field)
+		for _, segment in base:split(".") do
+			valid = valid and isIdentifier(segment)
+		end
+		if not valid then
+			fail(declared, "function field names must be Luau identifiers")
+		end
+		local header = "function " .. base .. separator .. field
+		return fn(node, env, header, generics, true, separator == ":"), base .. "." .. field
+	end
+
+	-- Compile one form in a block. In tail position the code returns the form's value.
+	statement = function(node: Node, env: Env, tail: boolean): string
+		local function finish(code: string, value: string): string
+			return if tail then code .. "\nreturn " .. value else code
+		end
+		local op = if node.kind == "list" and node.items[1] and node.items[1].kind == "symbol" then node.items[1].value else ""
+		local declared = if op == "fn" then fnName(node) else nil
+
+		if op == "type-alias" then
+			if #node.items ~= 3 or node.items[2].kind ~= "symbol" then
+				fail(node, "type-alias expects a name and a type")
+			end
+			local name, generics = declarationName(node.items[2])
+			if not Types.typeName(name.value) then
+				fail(name, "invalid type alias name")
+			end
+			return finish("type " .. name.value .. generics .. " = " .. Types.emit(node.items[3], path), "nil")
+		elseif op == "local" or op == "var" then
+			if #node.items < 3 then
+				fail(node, op .. " expects a name and a value")
+			end
+			local pattern, annotation, valueAt = bindingEntry(node.items, 2)
+			if valueAt ~= #node.items then
+				fail(node, op .. " expects exactly one value")
+			end
+			local value = emit(node.items[valueAt], env)
+			local lines: {string} = {}
+			destructure(pattern, value, annotation, env, op == "var", lines, {}, false)
+			return finish(table.concat(lines, "\n"), "nil")
+		elseif declared then
+			local code, value = fnStatement(node, declared, env)
+			return finish(code, value)
+		elseif op == "if" then
+			return ifStatement(node, env, tail)
+		elseif op == "when" then
+			if #node.items < 2 then
+				fail(node, "when expects a condition")
+			end
+			if tail and #node.items == 3 and simple(node.items[3]) then
+				return "return (if " .. emit(node.items[2], env) .. " then " .. emit(node.items[3], env) .. " else nil)"
+			end
+			local code = block("if " .. emit(node.items[2], env) .. " then", body(node.items, 3, table.clone(env), tail))
+			return finish(code, "nil")
+		elseif op == "do" or op == "let" then
+			-- Tail bindings stay in the enclosing function for type refinements and native codegen.
+			if tail then
+				return scopedBody(node, env, true)
+			end
+			return block("do", scopedBody(node, env, false))
+		elseif op == "while" then
+			if #node.items < 2 then
+				fail(node, "while expects a condition")
+			end
+			return finish(block("while " .. emit(node.items[2], env) .. " do", body(node.items, 3, table.clone(env), false)), "nil")
+		elseif op == "for" then
+			return finish(forStatement(node, env), "nil")
+		elseif op == "each" then
+			return finish(eachStatement(node, env), "nil")
+		elseif op == "set" then
+			return finish(setStatement(node, env), "nil")
+		elseif op == "->" then
+			return statement(threaded(node), env, tail)
+		elseif tail then
+			return "return " .. emit(node, env)
+		elseif isCall(node) then
+			return statementText(call(node, env))
+		end
+		return "do local __taro_discard = " .. emit(node, env) .. " end"
+	end
+
+	emit = function(node: Node, env: Env): string
+		local items = node.items
+		if node.kind == "number" then
+			return if node.value:sub(1, 1) == "-" then "(" .. node.value .. ")" else node.value
+		elseif node.kind == "string" then
+			return quote(node.value)
+		elseif node.kind == "symbol" then
+			return symbol(node, env)
+		elseif node.kind == "vector" or node.kind == "map" then
+			local fields: {string} = {}
+			if node.kind == "map" then
+				if #items % 2 ~= 0 then
+					fail(node, "map expects key/value pairs")
+				end
+				for i = 1, #items, 2 do
+					table.insert(fields, "[" .. emit(items[i], env) .. "] = " .. emit(items[i + 1], env))
+				end
+			else
+				for _, item in items do
+					table.insert(fields, emit(item, env))
+				end
+			end
+			return "{" .. table.concat(fields, ", ") .. "}"
+		end
+
+		local head = items[1]
+		if not head then
+			fail(node, "empty call")
+		end
+		local op = if head.kind == "symbol" then head.value else ""
+		if op == "if" then
+			return ifExpression(node, env)
+		elseif op == "fn" then
+			if fnName(node) then
+				local declaration = body({node}, 1, table.clone(env), true)
+				return "(function()\n" .. indent(declaration) .. "\nend)()"
+			end
+			return "(" .. fn(node, env, "function", "", false, false) .. ")"
+		elseif op == "::" then
+			if #items ~= 3 then
+				fail(node, ":: expects a value and a type")
+			end
+			return "(" .. emit(items[2], env) .. " :: " .. Types.emit(items[3], path) .. ")"
+		elseif blockForms[op] then
+			return "(function()\n" .. indent(statement(node, env, true)) .. "\nend)()"
+		elseif op == "." then
+			if #items < 3 then
+				fail(node, ". expects a table and at least one key")
+			end
+			local result = prefixExpression(emit(items[2], env))
+			for i = 3, #items do
+				result ..= "[" .. emit(items[i], env) .. "]"
+			end
+			return result
+		elseif op == "local" or op == "var" or op == "type-alias" then
+			fail(node, op .. " requires a body position")
+		elseif op == "native" then
+			fail(node, "(native) must be the first form in the file")
+		elseif op == "->" then
+			return emit(threaded(node), env)
+		elseif infix[op] or op == "not" or op == "#" then
+			return operation(node, env, op)
+		end
+		-- Parenthesize calls so a final argument or table element stays single-valued.
+		return "(" .. call(node, env) .. ")"
+	end
+
+	local start = 1
+	local native = options and options.native
+	if forms[1] and isForm(forms[1], "native") then
+		if #forms[1].items ~= 1 then
+			fail(forms[1], "(native) takes no arguments")
+		end
+		native = true
+		start = 2
+	end
+	local header = if native then "--!strict\n--!native\n" else "--!strict\n"
+	return header .. body(forms, start, {}, true) .. "\n"
+end
+
+return { compile = compile }

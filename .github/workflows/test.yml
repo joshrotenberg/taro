@@ -1,0 +1,26 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Luau and Lune from rokit.toml
+        run: |
+          version() { sed -n "s/^$1 = \".*@\(.*\)\"/\1/p" rokit.toml; }
+          LUAU=$(version luau)
+          LUNE=$(version lune)
+          mkdir -p "$HOME/bin"
+          curl -sSfL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU}/luau-ubuntu.zip"
+          curl -sSfL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE}/lune-${LUNE}-linux-x86_64.zip"
+          unzip -q luau.zip -d "$HOME/bin"
+          unzip -q lune.zip -d "$HOME/bin"
+          chmod +x "$HOME/bin"/*
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Test
+        run: ./scripts/test.sh

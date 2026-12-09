@@ -1,7 +1,7 @@
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 local stdio = require("@lune/stdio")
-local taro = require("./taro")
+local taro = require("./src/taro")
 
 local usage = "Usage: lune run cli.luau [--native] <file.taro>\n"
 if #process.args == 1 and process.args[1] == "--help" then

@@ -1,0 +1,4 @@
+# Compiled output from examples and experiments
+/*.luau
+!/cli.luau
+examples/*.luau

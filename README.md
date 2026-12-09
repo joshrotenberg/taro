@@ -1,68 +1,90 @@
 # Taro
 
-Taro is a small Lisp written in Luau. It emits standalone Luau modules with `--!strict` and supports native code generation for individual functions or a whole file. The command-line driver uses Lune for file I/O.
+[![test](https://github.com/joshrotenberg/taro/actions/workflows/test.yml/badge.svg)](https://github.com/joshrotenberg/taro/actions/workflows/test.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-```taro
-(fn @native triangular [n: number] -> number
-  (if (<= n 0) 0 (+ n (triangular (- n 1)))))
+Taro is a small Lisp that compiles to typed Luau, in the way Fennel compiles to Lua. The compiler is written in Luau.
 
-(print (-> 6 triangular))
+- Output is a standalone Luau module with `--!strict`, checked by `luau-analyze`.
+- Type annotations, generics and type aliases map directly to Luau types.
+- `@native` and `(native)` request Luau native code generation.
+- No runtime library: the generated code depends only on Luau.
+
+> **Status: experimental.** The language is changing and has no releases yet. See the [roadmap](#roadmap).
+
+```clojure
+(type-alias Point {:x number :y number})
+
+(fn @native dist2 [{: x : y}: Point] -> number
+  (+ (* x x) (* y y)))
+
+(var total 0)
+(each [_ p (ipairs [{:x 3 :y 4} {:x 1 :y 1}])]
+  (set total (+ total (dist2 p))))
+(print total)
 ```
 
-## Run it
+compiles to
 
-Run the example from this directory with Lune and the Luau command-line tools on your path.
+```luau
+--!strict
+type Point = {x: number, y: number}
+@native local function dist2(__taro_tmp1: Point): number
+	local x = __taro_tmp1.x
+	local y = __taro_tmp1.y
+	return ((x * x) + (y * y))
+end
+local total = 0
+for _, p in ipairs({{["x"] = 3, ["y"] = 4}, {["x"] = 1, ["y"] = 1}}) do
+	total = (total + (dist2(p)))
+end
+return (print(total))
+```
+
+## Quick start
+
+Install [Luau](https://github.com/luau-lang/luau) and [Lune](https://github.com/lune-org/lune). With [Rokit](https://github.com/rojo-rbx/rokit), `rokit install` installs the pinned versions from `rokit.toml`.
 
 ```sh
-lune run cli.luau examples/triangular.taro > triangular.luau
-luau-analyze triangular.luau
-luau --codegen triangular.luau
-# total = 21
-
-luau tests.luau
-python3 test_codegen.py
+lune run cli.luau examples/words.taro > words.luau
+luau-analyze words.luau
+luau --codegen words.luau
+# top = the (3)
 ```
 
-Use `require("./taro").compile(source, filename)` to get the generated text from Luau. Taro reports syntax errors at the source filename, line and byte column. Run `luau-analyze` on the output for strict type diagnostics. Its locations refer to the generated Luau file.
-
-## Types and native code
-
-```taro
-(type-alias Box<T> {:value T})
-(fn unbox<T> [box: (of Box T)] -> T box.value)
-(local answer: number (unbox {:value 42}))
-```
-
-Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type` after the parameter vector to declare a return type. Omitted annotations use Luau’s inference.
-
-| Taro type or expression | Generated Luau |
-| --- | --- |
-| `number?` | `number?` |
-| `[number]` | `{number}` |
-| `{:label string :values [number]}` | `{label: string, values: {number}}` |
-| `(\| number string)` | `(number \| string)` |
-| `(& Left Right)` | `(Left & Right)` |
-| `(-> [number number] number)` | `((number, number) -> number)` |
-| `(of Box number)` | `Box<number>` |
-| `(:: x number)` | `(x :: number)` |
-
-`(fn @native ...)` marks one named or anonymous function. Put `(native)` first in a file to emit `--!native` for the whole module. The CLI flag `--native` and the compiler option `{native = true}` request the same module directive. These markers request native compilation when the host enables it. To inspect assembly for the example, run `luau-compile --codegenasm -t1 triangular.luau`. [Luau function attributes](https://luau.org/attributes/)
+`lune run cli.luau --native file.taro` adds `--!native` to the whole module. From Luau, call `require("./src/taro").compile(source, filename)`.
 
 ## Language
 
-| Source | Meaning |
+Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `when`, `do`, `while`, `for`, `each`, method calls, threading with `->`, and destructuring. See the [language reference](docs/reference.md) for every form and type.
+
+| Taro | Luau |
 | --- | --- |
-| `(fn f [x: number] (+ x 1))` | Local recursive function with an optional Luau type name on the parameter |
-| `(fn [x] (+ x 1))` | Anonymous function |
-| `(local x value)` | Bind a name for the rest of the enclosing body |
-| `(let [x 2 y (+ x 1)] (* x y))` | Sequential bindings in a new scope |
-| `(do expr ... last)` | Evaluate in order and return the final value |
-| `(if test yes no)` | Evaluate one branch. Omitting the else yields `nil` |
-| `[10 20]`, `{:name "Taro"}` | One-based arrays and tables, with `:name` denoting the string `"name"` |
-| `(. data :items 1)`, `data.items` | Index a table. Each extra key indexes the previous result |
-| `(table.concat xs ", ")` | Call a Luau function |
-| `(-> x (f a) g)` | Insert the previous result as the first argument, giving `(g (f x a))` |
+| `(fn add [a: number b: number] -> number (+ a b))` | `local function add(a: number, b: number): number` |
+| `(let [[a b] pair] ...)` | `local a = pair[1]` ... |
+| `(each [k v (pairs t)] ...)` | `for k, v in pairs(t) do ... end` |
+| `(s:upper)` | `s:upper()` |
+| `(fn M.new [] ...)` | `function M.new() ... end` |
 
-The last expression of a file or function supplies its return value. Calls produce a single value. Numbers use decimal notation, including exponents. A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
+## Roadmap
 
-This spike covers a Fennel-inspired subset. User-defined macros, destructuring and multi-value returns are outside its scope.
+Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). The [v0.1 milestone](https://github.com/joshrotenberg/taro/milestone/1) targets small multi-file programs:
+
+| Issue | Topic |
+| --- | --- |
+| [#2](https://github.com/joshrotenberg/taro/issues/2), [#3](https://github.com/joshrotenberg/taro/issues/3) | Varargs and multiple return values |
+| [#4](https://github.com/joshrotenberg/taro/issues/4) | `match` / `case` |
+| [#6](https://github.com/joshrotenberg/taro/issues/6), [#7](https://github.com/joshrotenberg/taro/issues/7) | Complete number and string literals |
+| [#8](https://github.com/joshrotenberg/taro/issues/8) | Type errors at `.taro` source locations |
+| [#10](https://github.com/joshrotenberg/taro/issues/10) | Multi-file builds and `require` |
+| [#13](https://github.com/joshrotenberg/taro/issues/13) | `break`, `continue`, `&until` |
+
+Later: macros ([#5](https://github.com/joshrotenberg/taro/issues/5)), closure-free expression codegen ([#9](https://github.com/joshrotenberg/taro/issues/9)), CLI and binary releases ([#11](https://github.com/joshrotenberg/taro/issues/11)), editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Issues labeled [good first issue](https://github.com/joshrotenberg/taro/labels/good%20first%20issue) are small and self-contained. `./scripts/test.sh` runs every check CI runs.
+
+## License
+
+[MIT](LICENSE)
