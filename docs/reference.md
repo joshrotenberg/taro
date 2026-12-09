@@ -291,7 +291,17 @@ Declare several results with a type pack: `(fn divmod [a: number b: number] -> (
 
 The whole form compiles to `if` statements with no closures. Consecutive clauses that start with the same tests, such as `type(shape) == "table"`, share them in one outer `if`, so each test runs once; when none of those clauses matches, the clauses after them are tried. A guard refers to pattern names by the paths they were matched at, so a failing guard moves on to the next clause. A clause whose pattern always matches, such as `_` or `?err`, becomes the final `else`. A pattern name that the body does not use is not bound to a local.
 
-Luau refines types through the generated tests, so matching `{:kind :circle}` on a union of tables with singleton `kind` fields narrows the type (see `examples/shapes.taro`). Luau does not check that the clauses cover every member of the union. In a function with a declared non-optional result type, end with a clause that always matches, such as `_ (error "unreachable")`; otherwise the possible `nil` result is a type error.
+Luau refines types through the generated tests, so matching `{:kind :circle}` on a union of tables with singleton `kind` fields narrows the type (see `examples/shapes.taro`). Luau does not check that the clauses cover every member of the union. So in a function whose declared result type rules out `nil`, such as `-> number`, a `case` or `match` in tail position that no clause matches raises the error `no case matched` instead of returning `nil`, and the function checks under strict `luau-analyze`:
+
+```clojure
+(type-alias Shape (| {:kind :circle :r number} {:kind :rect :w number :h number}))
+(fn area [shape: Shape] -> number
+  (case shape
+    {:kind :circle : r} (* 3 r r)
+    {:kind :rect : w : h} (* w h)))
+```
+
+With an optional result type, such as `-> number?`, or none, a value that no clause matches gives `nil`.
 
 An `or` whose alternatives bind no names compiles to one test, `(x == "a" or x == "b")`. When they bind names, which come from a different place in each alternative, the clause compiles to one `elseif` branch per alternative, each repeating the guards and body:
 

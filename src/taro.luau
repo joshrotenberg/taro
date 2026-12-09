@@ -50,6 +50,8 @@ local loopKey = "(loop)"
 local inLoop: Binding = { target = "", mutable = false }
 -- Present while compiling a macro body, where quasiquote is available.
 local macroKey = "(macro)"
+-- Present while compiling the body of a function whose declared result type does not allow nil.
+local strictResultKey = "(strict result)"
 
 local escapes: {[string]: string} = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
@@ -622,6 +624,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		-- Each function decides for itself whether `...` is in scope.
 		scope["..."] = nil
 		scope[loopKey] = nil
+		scope[strictResultKey] = nil
 		if method then
 			scope.self = { target = "self", mutable = false }
 		end
@@ -655,7 +658,14 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if not items[start + 1] then
 				fail(items[start], "expected a return type after '->'")
 			end
-			resultType = ": " .. Types.emit(items[start + 1], path, true)
+			local text = Types.emit(items[start + 1], path, true)
+			resultType = ": " .. text
+			-- A case that matches nothing returns nil, unless the declared type rules nil out.
+			local nilable = text:match("%?$") or text == "any" or text == "unknown" or text == "nil"
+				or text:match("|%s*nil%)?$") or text:match("^%(?nil%s*|")
+			if not nilable then
+				scope[strictResultKey] = inLoop
+			end
 			start += 2
 		end
 		-- A string before other body forms is a docstring. A named function keeps it as a
@@ -1437,7 +1447,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			table.insert(lines, code)
 		end
 		if tail == true and not exhaustive then
-			table.insert(lines, "return nil")
+			-- Luau does not check that clauses cover a union, so where the declared result type
+			-- rules out nil, a value that no clause matches is an error instead (#44).
+			table.insert(lines, if env[strictResultKey] then 'error("no case matched")' else "return nil")
 		end
 		local result = table.concat(lines, "\n")
 		-- Keep the temporaries scoped to the case when it is not the last statement.

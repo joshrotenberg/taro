@@ -173,6 +173,24 @@ class CodegenTests(unittest.TestCase):
                          ["3", "6", "ok", "1", "err", "3", "5", "0",
                           "letter", "small", "other", "4", "0"])
 
+    def test_case_in_typed_function(self):
+        # Where the declared result type rules out nil, a case that matches nothing raises
+        # instead of returning nil, so clauses that cover a union check strictly (#44).
+        target = self.compile("""
+            (type-alias Shape (| {:kind :circle :r number} {:kind :rect :w number :h number}))
+            (fn area [shape: Shape] -> number
+              (case shape
+                {:kind :circle : r} (* 3 r r)
+                {:kind :rect : w : h} (* w h)))
+            (fn small [x: number] -> number?
+              (case x 1 10))
+            (local (ok err) (pcall area (:: {:kind :tri} any)))
+            (print (area {:kind :circle :r 1}) (small 2) ok (string.match (tostring err) "no case matched"))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(),
+                         ["3", "nil", "false", "no", "case", "matched"])
+
     def test_comprehensions(self):
         # Luau infers the collected types, so strict analysis checks their uses (#33).
         target = self.compile("""
@@ -504,7 +522,7 @@ class CodegenTests(unittest.TestCase):
             '(var n: number 0) (set n "wrong") n',
             '(each [i: string x (ipairs [1 2])] (print i x))',
             '(fn total [...: number] (select "#" ...)) (total 1 "wrong")',
-            '(fn f [x: number] -> string (case x 1 "one")) (f 1)',
+            '(fn f [x: number] -> string? (case x 1 2)) (f 1)',
             '(fn f [] -> (values number string) (values 1 2)) (f)',
             '(fn f [] -> (values number number) (values 1 2)) (local (a: string b) (f)) a',
         ]:
