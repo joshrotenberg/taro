@@ -5,12 +5,14 @@
 ### Changed
 
 - A call in tail position now returns all of its results (`return f(x)` instead of `return (f(x))`), so functions can pass on multiple values.
+- `` ` ``, `,` and `'` end a symbol and start a quoted form.
 - `check` analyzes in a temporary `.taro-check` directory instead of beside the source file.
 - `require` calls compile without surrounding parentheses, so `luau-analyze` sees exported types.
-- `values`, `case`, `match`, `break`, `continue` and `export-type` are reserved forms and can no longer be used as local names.
+- `values`, `case`, `match`, `break`, `continue`, `export-type`, `macro`, `import-macros`, `quote`, `quasiquote`, `unquote` and `unquote-splicing` are reserved forms and can no longer be used as local names.
 
 ### Added
 
+- Macros: `(macro name [params] body)`, quasiquote `` ` ``, unquote `,`, `,@`, quote `'`, auto-gensym `name#`, `gensym`, `sym`, `list`, `assert-compile`, and `(import-macros :./file)`. ([#5](https://github.com/joshrotenberg/taro/issues/5))
 - `(or ...)` alternatives in `case` and `match` patterns, at any depth. ([#17](https://github.com/joshrotenberg/taro/issues/17))
 - Modules: `lune run cli.luau build src -o out` compiles a directory tree, `check` accepts a directory and follows relative requires, `(export-type Name T)` emits `export type`, and type names can be qualified by a module local, such as `item.Item`. ([#10](https://github.com/joshrotenberg/taro/issues/10))
 - Loop control: `(break)`, `(continue)` and `&until cond` in `for` and `each` binding vectors. ([#13](https://github.com/joshrotenberg/taro/issues/13))

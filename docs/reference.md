@@ -241,6 +241,57 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 
 `(fn @native ...)` marks one named or anonymous function. Put `(native)` first in a file to emit `--!native` for the whole module. The CLI flag `--native` and the compiler option `{native = true}` request the same module directive. These markers request native compilation when the host enables it. To inspect assembly, run `luau-compile --codegenasm -t1 out.luau`. [Luau function attributes](https://luau.org/attributes/)
 
-## Not yet supported
+## Macros
 
-User-defined macros. See the open issues.
+A macro is a function that runs at compile time. It receives its arguments as unevaluated forms and returns the form to compile in place of the call.
+
+```clojure
+(macro unless [test ...]
+  `(when (not ,test) ,@...))
+
+(macro swap! [a b]
+  `(let [tmp# ,a]
+     (set ,a ,b)
+     (set ,b tmp#)))
+
+(unless (> x 100) (swap! x y))
+```
+
+compiles to:
+
+```luau
+if (not (x > 100)) then
+	do
+		local __taro_g1_tmp = x
+		x = y
+		y = __taro_g1_tmp
+	end
+end
+```
+
+| Syntax | Meaning |
+| --- | --- |
+| `(macro name [params] body ...)` | Define a macro for the rest of the file. Only at the top level |
+| `` `form `` | Quasiquote: build `form` as data. Only in a macro body |
+| `,x` | Unquote: insert the value of `x`, a form, number, string, boolean or `nil` |
+| `,@xs` | Insert each item of the array `xs`. `,@...` inserts the macro's extra arguments |
+| `name#` | In a quasiquote, a fresh name, the same within one evaluation of the quasiquote |
+| `'form` | Quote: build `form` as data, without unquoting |
+| `(import-macros :./file)` | Make the macros defined in `file.taro` available, relative to this file |
+
+A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is `"list"`, `"vector"`, `"map"`, `"symbol"`, `"string"` or `"number"`. Lists, vectors and tables keep their elements in `items`, so destructure with `(macro m [{:items [a b]}] ...)`. Macro bodies are ordinary Taro and can use Luau's standard library, plus:
+
+| Function | Result |
+| --- | --- |
+| `(sym "name")` | A symbol |
+| `(gensym "base")` | A symbol with a fresh name |
+| `(list a b ...)` | A list form |
+| `(sym? x)`, `(list? x)`, `(vector? x)`, `(map? x)` | Whether `x` is that kind of form |
+| `(assert-compile ok "message" form)` | A compile error at `form` when `ok` is falsy |
+
+**Hygiene.** Names in a quasiquote mean whatever they mean where the macro is called. A macro that binds a name from a template, such as `` `(let [x 1] ...) ``, is a compile error, so it cannot capture the caller's `x`. Write `x#` or `(gensym)` for a private name, or `(sym :x)` to bind a name the caller can see on purpose. A local cannot have the name of a macro.
+
+**Positions.** Forms built by a macro carry the position of the macro call, and arguments keep their own, so compile errors and `check` diagnostics point at the call or at the argument.
+
+**How it works.** The compiler expands each top-level form after the macros defined before it, then compiles the result. A macro body compiles with the Taro compiler and runs through `loadstring`, which the Luau CLI and Lune provide. `import-macros` reads the other file through `options.readModule`, which the CLI supplies, and keeps only its `macro` definitions; that file still builds as a module that returns `nil`. Macro modules cannot yet share helper functions between macros other than by defining them inside each macro.
+
