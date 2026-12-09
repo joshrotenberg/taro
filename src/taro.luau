@@ -2793,13 +2793,28 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return expandForm(tryForm(node), depth + 1)
 		elseif isForm(node, "macrodebug") then
 			-- The expansion as source text, for printing or for the REPL to show.
-			if #node.items ~= 2 then
-				fail(node, "macrodebug expects one form")
+			-- A second argument picks Fennel's behavior: true gives the string,
+			-- false or nil prints it.
+			if #node.items ~= 2 and #node.items ~= 3 then
+				fail(node, "macrodebug expects a form and an optional true or false")
+			end
+			local flag = node.items[3]
+			if flag and not (flag.kind == "symbol" and (flag.value == "true" or flag.value == "false" or flag.value == "nil")) then
+				fail(flag, "macrodebug expects true, false or nil after the form")
 			end
 			local text = table.clone(node)
 			text.kind = "string"
 			text.value = Macros.view(expandForm(node.items[2], depth + 1))
 			text.items = {}
+			if flag and flag.value ~= "true" then
+				local print = table.clone(node)
+				print.kind = "symbol"
+				print.value = "print"
+				print.items = {}
+				local call = table.clone(node)
+				call.items = {print, text}
+				return call
+			end
 			return text
 		elseif isForm(node, "hashfn") then
 			if #node.items ~= 2 then

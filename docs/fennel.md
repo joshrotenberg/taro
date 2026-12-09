@@ -143,7 +143,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | `gensym`, `sym`, `list`, `sym?`, `list?`, `assert-compile` | Same | Also `vector?` and `map?` |
 | `table?`, `sequence?`, `varg?`, `multi-sym?`, `macroexpand`, `view` | Same | `macroexpand` expands nested macro calls too |
 | `in-scope?` | No | Macros expand before compilation, so locals are not known yet |
-| `macrodebug` | Different | Gives the expansion as a string, like Fennel's `(macrodebug form true)`; Fennel's `(macrodebug form)` compiles to a `print` of it |
+| `macrodebug` | Different | `(macrodebug form)` gives the expansion as a string, where Fennel prints it; `(macrodebug form true)` gives the string and `(macrodebug form false)` prints it, as in Fennel |
 | Template naming a macro its module imports | Different | Expands that macro; in Fennel it is an unknown name where the macro is called |
 | `eval-compiler` | No | |
 | `require-macros`, `pick-args`, `__fennelrest` (deprecated in Fennel) | No | |
