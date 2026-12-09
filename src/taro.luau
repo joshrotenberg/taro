@@ -38,7 +38,7 @@ local specialNumbers: {[string]: string} = {
 }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro macros macrodebug import-macros quote quasiquote unquote unquote-splicing hashfn case-try match-try not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values pick-values native type-alias export-type macro macros macrodebug import-macros quote quasiquote unquote unquote-splicing hashfn case-try match-try not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -919,9 +919,31 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return callee .. "(" .. table.concat(codes, ", ", 2) .. ")"
 	end
 
+	-- The n of (pick-values n expr), which must be a non-negative integer literal.
+	local function pickCount(node: Node): number
+		local items = node.items
+		if #items ~= 3 or items[2].kind ~= "number" or not items[2].value:match("^%d+$") then
+			fail(node, "pick-values expects a non-negative integer literal and an expression")
+		end
+		return tonumber(items[2].value) :: number
+	end
+
+	local multiValue: (Node, Env) -> string
+
 	local function rawExpression(node: Node, env: Env): string
 		if isForm(node, "->") or isForm(node, "->>") then
 			return rawExpression(threaded(node), env)
+		end
+		-- (pick-values n expr) with n > 1 gives n values where several count.
+		if hoist and isForm(node, "pick-values") and pickCount(node) > 1 then
+			local value = multiValue(node.items[3], env)
+			local names: {string} = {}
+			for i = 1, pickCount(node) do
+				names[i] = temporary()
+			end
+			local list = table.concat(names, ", ")
+			table.insert(hoist, "local " .. list .. " = " .. value)
+			return mark(node) .. list
 		end
 		-- An accumulate with several accumulators gives all of them where several values count.
 		if hoist and (isForm(node, "accumulate") or isForm(node, "faccumulate"))
@@ -937,7 +959,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 
 	-- Every value of an expression: (values a b) gives "a, b", a call keeps all its results.
-	local function multiValue(node: Node, env: Env): string
+	function multiValue(node: Node, env: Env): string
 		if not isForm(node, "values") then
 			return rawExpression(node, env)
 		end
@@ -1689,6 +1711,17 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	local function eachStatement(node: Node, env: Env, inner: ((Env) -> string)?): string
 		local name = node.items[1].value
 		local spec, condition = loopSpec(node, name)
+		local first = spec.items[1]
+		if #spec.items == 2 and first.kind == "list" then
+			-- Fennel's `[(k v) iterator]` is `[k v iterator]`.
+			if #first.items == 0 then
+				fail(first, name .. " expects names in its binding list")
+			end
+			local iterator = spec.items[2]
+			spec = table.clone(spec)
+			spec.items = table.move(first.items, 1, #first.items, 1, {})
+			table.insert(spec.items, iterator)
+		end
 		local count = #spec.items
 		local entries: {{name: Node, annotation: string}} = {}
 		local i = 1
@@ -2018,6 +2051,38 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 
 	-- Compile one form in a block. In tail position the code returns the form's value.
+	-- (pick-values n expr) as forms Taro already compiles: `single` where one value is
+	-- wanted, otherwise where all n values are, in tail position or a multiple binding.
+	local function pickForm(node: Node, single: boolean): Node
+		local items = node.items
+		local n, value = pickCount(node), items[3]
+		local function form(head: string, ...: Node): Node
+			local copy = table.clone(node)
+			copy.items = { rename(items[1], head), ... }
+			return copy
+		end
+		if n == 0 then
+			-- Run it for its effects; no values, or nil where one is wanted.
+			return form("do", value, if single then rename(items[1], "nil") else form("values"))
+		elseif single and not isForm(value, "values") then
+			-- A call in an expression already gives one value.
+			return value
+		end
+		local names: {Node} = {}
+		for i = 1, n do
+			state.gensyms += 1
+			local name = rename(items[1], "__taro_g" .. state.gensyms .. "_pick")
+			name.gensym = true
+			names[i] = name
+		end
+		local binding = table.clone(node)
+		binding.items = names
+		local vector = table.clone(node)
+		vector.kind = "vector"
+		vector.items = { binding, value }
+		return form("let", vector, if single then names[1] else form("values", table.unpack(names)))
+	end
+
 	statement = function(node: Node, env: Env, tail: Tail): string
 		local function finish(code: string, value: string): string
 			if tail == true then
@@ -2150,6 +2215,18 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		elseif op == "doto" then
 			local code, value = doto(node, env)
 			return finish(code, value)
+		elseif op == "pick-values" then
+			if not tail then
+				return statement(pickForm(node, true), env, false)
+			elseif tail == true or multiTail(tail) then
+				if pickCount(node) == 1 and not isForm(node.items[3], "values") then
+					-- One value needs no temporaries: return (f()).
+					local code = emit(node.items[3], env)
+					return if tail == true then "return " .. code else assign(tail :: string, code)
+				end
+				return statement(pickForm(node, false), env, tail)
+			end
+			return statement(pickForm(node, true), env, tail)
 		elseif tail == true and isForm(node, "values") then
 			local values = multiValue(node, env)
 			return if values == "" then "return" else "return " .. values
@@ -2334,6 +2411,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				result ..= if name then "." .. name else "[" .. parts[i] .. "]"
 			end
 			return result
+		elseif op == "pick-values" then
+			return emit(pickForm(node, true), env)
 		elseif op == "values" then
 			if #items ~= 2 then
 				fail(node, "values with other than one value must be in tail position or bound with (local (a b) ...)")

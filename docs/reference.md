@@ -64,6 +64,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(while test body ...)` | Loop while `test` is truthy |
 | `(for [i 1 10 2] body ...)` | Numeric loop with an optional step |
 | `(each [k v (pairs t)] body ...)` | Generic loop. The last item is the iterator; a plain table uses Luau's generalized iteration |
+| `(each [(k v) (pairs t)] body ...)` | The same loop, with the names in parentheses as in Fennel. Also in `icollect`, `collect` and `accumulate` |
 | `(break)`, `(continue)` | Leave the loop, or skip to its next iteration |
 | `(for [i 1 10 &until (> i n)] ...)`, `(each [k v t &until done] ...)` | Stop the loop before the body when the condition is truthy |
 | `[10 20]`, `{:name "Taro"}` | One-based arrays and tables, with `:name` denoting the string `"name"`. A string key that is a Luau identifier compiles to `{name = "Taro"}`, others to `{["full name"] = "Taro"}` |
@@ -274,12 +275,17 @@ A call used as an argument still produces one value, so `(g (select 2 ...))` pas
 | `(set (a b) (values b a))` | `a, b = b, a` |
 | `(local (_ second) (f))` | `_` takes a position without binding it |
 | `(local (ok [x y]: [number]) (pcall f))` | Items can be patterns and take types |
+| `(pick-values 2 (f x))` in tail position | `local ... = f(x)`, then those two names are returned |
+| `(pick-values 1 (f x))` in tail position | `return (f(x))` |
+| `(pick-values 0 (f x))` in tail position | `f(x)`, then `return` |
 
 The value of a multiple binding or `set` can be a call, `...`, or `(values ...)`. As in Luau, only the last expression in `(values ...)` contributes more than one value. Missing values are `nil`; extra values are dropped.
 
+`(pick-values n expr)` gives exactly the first `n` values of `expr`, padded with `nil`, where several values count: in tail position, as the value of a multiple binding or `set`, and last in `(values ...)`. `n` must be a non-negative integer literal. Where one value is wanted, such as an argument, it gives the first value, or `nil` for `0`; as a statement it runs `expr`. The temporaries take inferred types, so `luau-analyze` still checks the values.
+
 Only a call directly in tail position keeps every result. A tail `if` or `when` whose branches are all plain expressions compiles to one Luau `if` expression, which yields one value; write `(values ...)` in a branch, or bind the results first, to return several.
 
-Anywhere else, `(values x)` with one value is just `x`, and `(values a b)` is a compile error. A call that is an argument, a table element or an operand produces one value. `values` is reserved and cannot be a local name.
+Anywhere else, `(values x)` with one value is just `x`, and `(values a b)` is a compile error. A call that is an argument, a table element or an operand produces one value. `values` and `pick-values` are reserved and cannot be local names.
 
 Declare several results with a type pack: `(fn divmod [a: number b: number] -> (values number number) ...)` gives `: (number, number)`. The last type in a pack or in a function type's arguments can be variadic: `(-> [number ...string] (values ...number))` gives `((number, ...string) -> (...number))`.
 
