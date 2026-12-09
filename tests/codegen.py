@@ -173,6 +173,31 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["65535", "10", "1000000", "6", "ABH"])
 
+    def test_loop_control(self):
+        target = self.compile("""
+            (fn first-even [xs: [number]] -> number?
+              (var found: number? nil)
+              (each [_ x (ipairs xs)]
+                (when (= (% x 2) 0)
+                  (set found x)
+                  (break)))
+              found)
+            (fn odd-sum [n: number] -> number
+              (var total 0)
+              (for [i 1 n]
+                (when (= (% i 2) 0) (continue))
+                (set total (+ total i)))
+              total)
+            (fn prefix-sum [xs: [number] limit: number] -> number
+              (var total 0)
+              (each [_ x (ipairs xs) &until (> x limit)]
+                (set total (+ total x)))
+              total)
+            (print (first-even [1 3 4 5]) (odd-sum 5) (prefix-sum [1 2 3 4 5] 3))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["4", "9", "6"])
+
     def test_check_reports_source_positions(self):
         source = self.directory / "bad.taro"
         source.write_text(

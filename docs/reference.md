@@ -35,6 +35,8 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It analyze
 | `(while test body ...)` | Loop while `test` is truthy |
 | `(for [i 1 10 2] body ...)` | Numeric loop with an optional step |
 | `(each [k v (pairs t)] body ...)` | Generic loop. The last item is the iterator; a plain table uses Luau's generalized iteration |
+| `(break)`, `(continue)` | Leave the loop, or skip to its next iteration |
+| `(for [i 1 10 &until (> i n)] ...)`, `(each [k v t &until done] ...)` | Stop the loop before the body when the condition is truthy |
 | `[10 20]`, `{:name "Taro"}` | One-based arrays and tables, with `:name` denoting the string `"name"` |
 | `(. data :items 1)`, `data.items` | Index a table. Each extra key indexes the previous result |
 | `(table.concat xs ", ")` | Call a Luau function |
@@ -43,6 +45,8 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It analyze
 | `(-> x (f a) g)` | Insert the previous result as the first argument, giving `(g (f x a))` |
 
 The last expression of a file or function supplies its return value. Loops and `set` yield `nil`. Loop variables and parameters are immutable; bind a `var` inside the loop to change a copy. Loop bindings take type annotations, such as `(for [i: number 1 3] ...)`.
+
+`(break)` and `(continue)` are statements. They must be the last form of their body, they must appear in a `while`, `for` or `each` body of the same function, and they cannot appear inside an expression. They can appear inside `when`, `if`, `do`, `let` and `case` within the loop body. `&until cond` comes last in a `for` or `each` binding vector, can use the loop's bindings, and compiles to `if cond then break end` at the top of the body.
 
 ## Literals
 
