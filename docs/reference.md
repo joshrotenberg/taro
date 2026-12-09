@@ -101,7 +101,30 @@ Unlike Luau, Taro rejects an unknown escape such as `\q`. Strings that are valid
 
 Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern with a separate colon: `(fn len [{: x : y}: Point] ...)`. A pattern compiles to a temporary local followed by one `local` per name, so it adds no function calls.
 
-Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, is wrapped in a function call. A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
+Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, runs as statements before the enclosing statement and leaves its value in a temporary; see [Statement forms in expressions](#statement-forms-in-expressions). A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
+
+## Statement forms in expressions
+
+A statement form, such as `do`, `let`, `when`, `case` or a named `fn`, can appear inside an expression. Its statements are hoisted before the statement that contains the expression, and its value is assigned to a temporary:
+
+```clojure
+(print (+ 1 (do (print :one) 2)))
+```
+```luau
+local __taro_tmp1
+do
+	print("one")
+	__taro_tmp1 = 2
+end
+```
+
+Evaluation order is kept:
+
+- Operands to the left of a hoisted one are saved to temporaries first, unless they are literals, names other than `var`s, or anonymous functions.
+- A later operand of `and` or `or` runs inside an `if` that tests the operands before it.
+- A later condition of `if` runs in an `else` branch, and a `while` condition with statements becomes `while true do ... if not cond then break end ... end`.
+
+The one exception is a `case` or `match` guard containing a statement form, which compiles to an immediately called function. `break` and `continue` inside an expression are still a compile error.
 
 ## Varargs
 
@@ -115,7 +138,7 @@ A function whose last parameter is `...` receives any further arguments. Annotat
 | `(select "#" ...)` | `select("#", ...)` | The count |
 | `(+ ... 1)` | `(... + 1)` | The first one |
 
-`...` is available at the top level of a module, where it holds the module's arguments, and in functions that declare it. Using it anywhere else is a compile error, including in a nested function that does not declare its own `...`. A statement form inside an expression keeps `...` working by forwarding it: `(function(...) ... end)(...)`.
+`...` is available at the top level of a module, where it holds the module's arguments, and in functions that declare it. Using it anywhere else is a compile error, including in a nested function that does not declare its own `...`. A statement form inside an expression runs in the same function, so `...` works there too.
 
 A call used as an argument still produces one value, so `(g (select 2 ...))` passes only the second argument. Bind the results instead, `(local (b c) (select 2 ...))`, or use `[...]` with destructuring.
 
