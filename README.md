@@ -46,10 +46,16 @@ return print(total)
 Install [Luau](https://github.com/luau-lang/luau) and [Lune](https://github.com/lune-org/lune). With [Rokit](https://github.com/rojo-rbx/rokit), `rokit install` installs the pinned versions from `rokit.toml`.
 
 ```sh
+lune run cli.luau check examples/words.taro       # strict type check, errors at .taro positions
 lune run cli.luau examples/words.taro > words.luau
-luau-analyze words.luau
 luau --codegen words.luau
 # top = the (3)
+```
+
+`check` runs `luau-analyze` on the compiled module and reports each diagnostic at its `.taro` line and column:
+
+```text
+bad.taro:6:10: TypeError: Expected this to be 'number', but got 'string'
 ```
 
 `lune run cli.luau --native file.taro` adds `--!native` to the whole module. From Luau, call `require("./src/taro").compile(source, filename)`.
@@ -72,7 +78,6 @@ Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). The [
 
 | Issue | Topic |
 | --- | --- |
-| [#8](https://github.com/joshrotenberg/taro/issues/8) | Type errors at `.taro` source locations |
 | [#10](https://github.com/joshrotenberg/taro/issues/10) | Multi-file builds and `require` |
 | [#13](https://github.com/joshrotenberg/taro/issues/13) | `break`, `continue`, `&until` |
 

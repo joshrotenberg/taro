@@ -288,4 +288,30 @@ rejects([["\u48"]], "invalid string escape")
 rejects([["\u{48"]], "invalid string escape")
 rejects([["\q"]], "invalid string escape")
 rejects("(print 1)\n  \"ok\\q\"", "case.taro:2:6: invalid string escape")
+-- Source maps
+do
+	local source = "(local x: number 1)\n(fn square [n: number] -> number\n  (* n n))\n\n(print (square\n         \"wrong\"))"
+	local code, map = taro.compileWithMap(source, "map.taro")
+	assert(code == taro.compile(source, "map.taro"), "compileWithMap returns the same code")
+	assert(not code:find("\1", 1, true) and not code:find("\2", 1, true), "markers are stripped")
+	local lines = code:split("\n")
+	local function at(line: number, text: string): (number?, number?)
+		local column = lines[line]:find(text, 1, true)
+		assert(column, text)
+		return taro.locate(map, line, column)
+	end
+	local function expect(line: number, text: string, sourceLine: number, sourceColumn: number)
+		local l, c = at(line, text)
+		assert(l == sourceLine and c == sourceColumn, ("%s: expected %d:%d, got %s:%s"):format(text, sourceLine, sourceColumn, tostring(l), tostring(c)))
+	end
+	expect(2, "local x", 1, 1)
+	expect(2, "1", 1, 18)
+	expect(3, "local function square", 2, 1)
+	expect(4, "n * n", 3, 3)
+	expect(5, "end", 3, 3)
+	expect(6, "print", 5, 1)
+	expect(6, "square", 5, 8)
+	expect(6, '"wrong"', 6, 10)
+	assert(taro.locate(map, 1, 1) == nil, "the header has no source position")
+end
 print("Taro tests passed")
