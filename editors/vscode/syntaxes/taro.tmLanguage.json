@@ -110,7 +110,7 @@
       }
     },
     "head-special": {
-      "match": "\\G\\s*(if|when|do|let|set|tset|while|for|each|icollect|collect|fcollect|accumulate|faccumulate|break|continue|case|match|where|values|doto|comment|native|quote|quasiquote|unquote|unquote-splicing|import-macros|hashfn|case-try|match-try|catch)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "match": "\\G\\s*(if|when|do|let|set|tset|while|for|each|icollect|collect|fcollect|accumulate|faccumulate|break|continue|case|match|where|values|doto|comment|native|quote|quasiquote|unquote|unquote-splicing|import-macros|macros|macrodebug|hashfn|case-try|match-try|catch)(?=[\\s()\\[\\]{};\"'`,]|$)",
       "captures": { "1": { "name": "keyword.control.taro" } }
     },
     "head-operator": {
@@ -122,7 +122,7 @@
       "captures": { "1": { "name": "keyword.operator.type.taro" } }
     },
     "head-builtin": {
-      "match": "\\G\\s*(assert|error|require|gcinfo|getmetatable|ipairs|newproxy|next|pairs|pcall|print|rawequal|rawget|rawlen|rawset|select|setmetatable|tonumber|tostring|type|typeof|unpack|xpcall|sym|gensym|list|sym\\?|list\\?|vector\\?|map\\?|assert-compile)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "match": "\\G\\s*(assert|error|require|gcinfo|getmetatable|ipairs|newproxy|next|pairs|pcall|print|rawequal|rawget|rawlen|rawset|select|setmetatable|tonumber|tostring|type|typeof|unpack|xpcall|sym|gensym|list|sym\\?|list\\?|vector\\?|map\\?|assert-compile|table\\?|sequence\\?|varg\\?|multi-sym\\?|macroexpand|view)(?=[\\s()\\[\\]{};\"'`,]|$)",
       "captures": { "1": { "name": "support.function.builtin.taro" } }
     },
     "head-library": {

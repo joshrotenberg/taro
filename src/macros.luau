@@ -10,6 +10,8 @@ export type Session = {
 	site: Node?,
 	file: string,
 	importing: {[string]: boolean},
+	-- Expands the macros in a form, while a macro call is being expanded.
+	expand: ((Node) -> Node)?,
 }
 
 -- Raised by assert-compile; the compiler reports `message` as written.
@@ -29,26 +31,107 @@ local userNames: {[string]: string} = {
 	["vector?"] = "__taro_m_is_vector",
 	["map?"] = "__taro_m_is_map",
 	["assert-compile"] = "__taro_m_assert",
+	["table?"] = "__taro_m_is_table",
+	["sequence?"] = "__taro_m_is_sequence",
+	["varg?"] = "__taro_m_is_varg",
+	["multi-sym?"] = "__taro_m_multi_sym",
+	["macroexpand"] = "__taro_m_expand",
+	["view"] = "__taro_m_view",
 }
 
 -- Helper locals in the order macro chunks receive them through `...`.
 local order = {
 	"__taro_m_node", "__taro_m_seq", "__taro_m_value", "__taro_m_qq", "__taro_m_auto",
 	"__taro_m_sym", "__taro_m_gensym", "__taro_m_list", "__taro_m_is_sym", "__taro_m_is_list",
-	"__taro_m_is_vector", "__taro_m_is_map", "__taro_m_assert",
+	"__taro_m_is_vector", "__taro_m_is_map", "__taro_m_assert", "__taro_m_is_table",
+	"__taro_m_is_sequence", "__taro_m_is_varg", "__taro_m_multi_sym", "__taro_m_expand", "__taro_m_view",
 }
 
-local function helpers(session: Session): {any}
+local function isNode(value: any): boolean
+	return type(value) == "table" and type(value.kind) == "string" and type(value.items) == "table"
+end
+
+local function viewString(text: string): string
+	return '"' .. text:gsub('[%c"\\]', function(ch: string): string
+		if ch == "\n" then
+			return "\\n"
+		elseif ch == "\t" then
+			return "\\t"
+		elseif ch == '"' or ch == "\\" then
+			return "\\" .. ch
+		end
+		return ("\\%03d"):format(string.byte(ch))
+	end) .. '"'
+end
+
+-- Source text for a form, or for a value a macro works with: strings are quoted, a table
+-- that is not a form is written as a vector when it is a non-empty array and as a table
+-- literal otherwise, with keys sorted.
+local function view(x: any, seen: {[any]: boolean}?): string
+	local visiting: {[any]: boolean} = seen or {}
+	if isNode(x) then
+		if x.kind == "string" then
+			return viewString(x.value)
+		elseif x.kind ~= "list" and x.kind ~= "vector" and x.kind ~= "map" then
+			return x.value
+		end
+		local open, close = "(", ")"
+		if x.kind == "vector" then
+			open, close = "[", "]"
+		elseif x.kind == "map" then
+			open, close = "{", "}"
+		end
+		local parts: {string} = {}
+		for _, item in x.items do
+			table.insert(parts, view(item, visiting))
+		end
+		return open .. table.concat(parts, " ") .. close
+	elseif type(x) == "string" then
+		return viewString(x)
+	elseif type(x) == "number" or type(x) == "boolean" or x == nil then
+		return tostring(x)
+	elseif type(x) ~= "table" then
+		return "#<" .. typeof(x) .. ">"
+	elseif visiting[x] then
+		return "#<cycle>"
+	end
+	visiting[x] = true
+	local parts: {string} = {}
+	local count = 0
+	for _ in x do
+		count += 1
+	end
+	if count > 0 and count == #x then
+		for _, item in ipairs(x) do
+			table.insert(parts, view(item, visiting))
+		end
+		visiting[x] = nil
+		return "[" .. table.concat(parts, " ") .. "]"
+	end
+	local keys: {any} = {}
+	for key in x do
+		table.insert(keys, key)
+	end
+	table.sort(keys, function(a: any, b: any): boolean
+		return tostring(a) < tostring(b)
+	end)
+	for _, key in keys do
+		local name = if type(key) == "string" and (key :: string):match("^[%w_?!%-]+$") then ":" .. key else view(key, visiting)
+		table.insert(parts, name .. " " .. view(x[key], visiting))
+	end
+	visiting[x] = nil
+	return "{" .. table.concat(parts, " ") .. "}"
+end
+
+-- The helpers macro code calls. Symbols a template writes remember `scope`, the macros of
+-- the file that defines the macro, so a template can name a macro its file imports.
+local function helpers(session: Session, scope: {[string]: any}?): {any}
 	local function at(kind: string, value: string, items: {Node}?): any
 		local site = session.site
 		return {
 			kind = kind, value = value, items = items or {},
 			line = if site then site.line else 0, column = if site then site.column else 0,
 		}
-	end
-
-	local function isNode(value: any): boolean
-		return type(value) == "table" and type(value.kind) == "string" and type(value.items) == "table"
 	end
 
 	-- A form from a value a macro produced.
@@ -75,6 +158,7 @@ local function helpers(session: Session): {any}
 		local node = at("symbol", name)
 		if quoted then
 			node.quoted = true
+			node.scope = scope
 		end
 		return node
 	end
@@ -153,12 +237,51 @@ local function helpers(session: Session): {any}
 		return condition
 	end
 
+	local function isTable(x: any): boolean
+		if isNode(x) then
+			return x.kind == "vector" or x.kind == "map"
+		end
+		return type(x) == "table"
+	end
+
+	-- The parts of a symbol such as a.b.c or obj:method, or false.
+	local function multiSym(x: any): any
+		if not isNode(x) or x.kind ~= "symbol" or x.value:sub(1, 1) == ":" then
+			return false
+		end
+		local text: string = x.value
+		if not text:match("^[^.:]+[.:]") or text:match("[.:]$") or text:match("[.:][.:]") then
+			return false
+		end
+		local parts: {string} = {}
+		for part in text:gmatch("[^.:]+") do
+			table.insert(parts, part)
+		end
+		return parts
+	end
+
+	local function expand(form: any): any
+		local expander = session.expand
+		if not expander then
+			error("macroexpand is only available while a macro call is expanded", 0)
+		end
+		return if isNode(form) then expander(form) else form
+	end
+
 	local byName: {[string]: any} = {
 		__taro_m_node = at, __taro_m_seq = seq, __taro_m_value = value, __taro_m_qq = qq, __taro_m_auto = auto,
 		__taro_m_sym = sym, __taro_m_gensym = gensym, __taro_m_list = list,
 		__taro_m_is_sym = kindTest("symbol"), __taro_m_is_list = kindTest("list"),
 		__taro_m_is_vector = kindTest("vector"), __taro_m_is_map = kindTest("map"),
-		__taro_m_assert = assertCompile,
+		__taro_m_assert = assertCompile, __taro_m_is_table = isTable,
+		__taro_m_is_sequence = kindTest("vector"),
+		__taro_m_is_varg = function(x: any): boolean
+			return isNode(x) and x.kind == "symbol" and x.value == "..."
+		end,
+		__taro_m_multi_sym = multiSym, __taro_m_expand = expand,
+		__taro_m_view = function(x: any): string
+			return view(x)
+		end,
 	}
 	local values: {any} = {}
 	for i, name in order do
@@ -170,6 +293,7 @@ end
 return {
 	newSession = newSession,
 	helpers = helpers,
+	view = view,
 	userNames = userNames,
 	order = order,
 }

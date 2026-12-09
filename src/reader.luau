@@ -6,6 +6,8 @@ type Kind = "list" | "vector" | "map" | "string" | "symbol" | "number"
 export type Node = {
 	kind: Kind, value: string, items: {Node}, line: number, column: number,
 	quoted: boolean?, gensym: boolean?, hash: boolean?,
+	-- The macros visible where a macro template wrote this symbol.
+	scope: {[string]: any}?,
 }
 
 local openKind: {[string]: Kind} = { ["("] = "list", ["["] = "vector", ["{"] = "map" }
