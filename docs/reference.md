@@ -1,6 +1,6 @@
 # Taro language reference
 
-Taro compiles to a standalone Luau module with `--!strict`. This page lists every form the compiler accepts. For planned features, see the [roadmap issues](https://github.com/joshrotenberg/taro/issues).
+Taro compiles to a standalone [Luau](https://luau.org) module with `--!strict`. This page lists every form the compiler accepts. For planned features, see the [roadmap issues](https://github.com/joshrotenberg/taro/issues).
 
 ## Compiler API
 
@@ -23,11 +23,11 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | --- | --- |
 | `taro file.taro` | Print the compiled module |
 | `taro file.taro -o file.luau` | Write the compiled module to a file, creating its directory |
-| `taro run file.taro args...` | Compile and run the file in Lune, passing `args` as `...` |
+| `taro run file.taro args...` | Compile and run the file in [Lune](https://github.com/lune-org/lune), passing `args` as `...` |
 | `taro repl` | Start an interactive session |
 | `taro build src -o out` | Compile each `.taro` file under `src` to the same path under `out`, with a `.luau` extension. Copies `.luau` and `.lua` files, so `out` runs on its own. Skips hidden entries and `out`. Writes nothing if any file fails to compile |
 | `taro build file.taro -o file.luau` | Compile one file |
-| `taro check path` | Type-check a file, or every `.taro` file under a directory, with `luau-analyze` |
+| `taro check path` | Type-check a file, or every `.taro` file under a directory, with [`luau-analyze`](https://github.com/luau-lang/luau) |
 | `taro fmt path` | Format a file, or every `.taro` file under a directory, in place |
 | `taro fmt --check path` | List the files that formatting would change, with exit code 1 if there are any |
 | `taro fmt -` | Format standard input to standard output |
@@ -55,7 +55,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
 | `(var x value)` | Bind a mutable name. Only `var` names can be targets of `set` |
 | `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set, including a global's: `(set unknown.x 1)` writes a field of the global `unknown`, which strict `luau-analyze` reports as unknown |
-| `(tset t k v)`, `(tset t k1 k2 v)` | Fennel's name for `(set (. t k1 k2) v)` |
+| `(tset t k v)`, `(tset t k1 k2 v)` | [Fennel](https://fennel-lang.org)'s name for `(set (. t k1 k2) v)` |
 | `(let [x 2 y (+ x 1)] (* x y))` | Sequential bindings in a new scope |
 | `(do expr ... last)` | Evaluate in order and return the final value |
 | `(if test yes no)` | Evaluate one branch. Omitting the else yields `nil` |

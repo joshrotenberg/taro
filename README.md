@@ -8,9 +8,9 @@
 [![test](https://github.com/joshrotenberg/taro/actions/workflows/test.yml/badge.svg)](https://github.com/joshrotenberg/taro/actions/workflows/test.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Taro is a small Lisp that compiles to typed Luau, in the way Fennel compiles to Lua. The compiler is written in Luau.
+Taro is a small [Lisp](https://en.wikipedia.org/wiki/Lisp_(programming_language)) that compiles to typed [Luau](https://luau.org), in the way [Fennel](https://fennel-lang.org) compiles to [Lua](https://www.lua.org). The compiler is written in Luau.
 
-- Output is a standalone Luau module with `--!strict`, checked by `luau-analyze`.
+- Output is a standalone Luau module with `--!strict`, checked by [`luau-analyze`](https://github.com/luau-lang/luau).
 - Type annotations, generics and type aliases map directly to Luau types.
 - `@native` and `(native)` request Luau native code generation.
 - No runtime library: the generated code depends only on Luau.
@@ -54,7 +54,7 @@ Tagged releases publish a standalone `taro` executable for Linux, macOS and Wind
 rokit add joshrotenberg/taro
 ```
 
-Or run from a checkout: install [Luau](https://github.com/luau-lang/luau) and [Lune](https://github.com/lune-org/lune) (`rokit install` installs the versions pinned in `rokit.toml`) and use `lune run cli.luau` in place of `taro`.
+Or run from a checkout: install Luau and [Lune](https://github.com/lune-org/lune) (`rokit install` installs the versions pinned in `rokit.toml`) and use `lune run cli.luau` in place of `taro`.
 
 ```sh
 taro run examples/words.taro                  # compile and run in Lune
@@ -118,7 +118,7 @@ See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel,
 
 ## Editor support
 
-[`editors/vscode`](editors/vscode) is a VS Code extension with a TextMate grammar for syntax highlighting, formatting through `taro fmt`, bracket matching and comment toggling. See its README to install it from a checkout. `taro fmt` formats files in place, and `taro fmt -` formats standard input for editors that pipe through a command.
+[`editors/vscode`](editors/vscode) is a [VS Code](https://code.visualstudio.com) extension with a [TextMate grammar](https://macromates.com/manual/en/language_grammars) for syntax highlighting, formatting through `taro fmt`, bracket matching and comment toggling. See its README to install it from a checkout. `taro fmt` formats files in place, and `taro fmt -` formats standard input for editors that pipe through a command.
 
 ## Roadmap
 

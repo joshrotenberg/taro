@@ -4,7 +4,7 @@ Taro is early and experimental. Issues and pull requests are welcome.
 
 ## Setup
 
-Install the pinned toolchain with [Rokit](https://github.com/rojo-rbx/rokit), or put the versions listed in `rokit.toml` on your path yourself. The codegen tests also need Python 3, and the editor grammar tests need Node.js; `test.sh` skips them without `npm`.
+Install the pinned toolchain with [Rokit](https://github.com/rojo-rbx/rokit), or put the versions listed in `rokit.toml` on your path yourself. The codegen tests also need [Python](https://www.python.org) 3, and the editor grammar tests need [Node.js](https://nodejs.org); `test.sh` skips them without `npm`.
 
 ```sh
 rokit install
@@ -16,22 +16,22 @@ rokit install
 | Path | Contents |
 | --- | --- |
 | `src/reader.luau` | Reader: source text to nodes with line and column |
-| `src/types.luau` | Type syntax to Luau type annotations |
+| `src/types.luau` | Type syntax to [Luau](https://luau.org) type annotations |
 | `src/macros.luau` | Forms and helper functions for macro code at compile time |
 | `src/format.luau` | Formatter for `taro fmt` |
 | `src/taro.luau` | Compiler: nodes to a Luau module |
-| `cli.luau` | Lune command-line driver |
+| `cli.luau` | [Lune](https://github.com/lune-org/lune) command-line driver |
 | `scripts/bundle.luau` | Bundles `cli.luau` and `src/` into one file for `lune build` |
 | `tests/unit.luau` | Runtime results and compile errors, run with `luau` |
-| `tests/codegen.py` | Strict `luau-analyze`, `--codegen` runs and native assembly checks |
+| `tests/codegen.py` | Strict [`luau-analyze`](https://github.com/luau-lang/luau), `--codegen` runs and native assembly checks |
 | `tests/format.luau` | Formatter cases, and checks that examples are formatted, run with `lune` |
 | `tests/docs.luau` | Examples in `docs/reference.md`, `docs/fennel.md` and `README.md`, run with `lune` |
 | `scripts/test.sh` | Runs every check that CI runs |
 | `examples/` | Example programs, compiled and run by the codegen tests |
 | `docs/reference.md` | Language reference |
-| `docs/fennel.md` | Form-by-form comparison with Fennel |
+| `docs/fennel.md` | Form-by-form comparison with [Fennel](https://fennel-lang.org) |
 | `bench/` | Taro and Fennel benchmarks, run with `python3 bench/run.py` |
-| `editors/vscode/` | VS Code extension: TextMate grammar, language configuration, formatting provider and their tests |
+| `editors/vscode/` | [VS Code](https://code.visualstudio.com) extension: [TextMate grammar](https://macromates.com/manual/en/language_grammars), language configuration, formatting provider and their tests |
 
 ## Changes
 
