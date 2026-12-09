@@ -1,6 +1,6 @@
 # Taro and Fennel
 
-Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau instead of Lua. This page compares Taro with [Fennel 1.6](https://fennel-lang.org/reference), form by form.
+Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core forms, and targets typed [Luau](https://luau.org) instead of [Lua](https://www.lua.org). This page compares Taro with [Fennel 1.6](https://fennel-lang.org/reference), form by form.
 
 | Status | Meaning |
 | --- | --- |
@@ -13,9 +13,9 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 
 | | Fennel | Taro |
 | --- | --- | --- |
-| Output | Lua 5.1 to 5.4 and LuaJIT | Luau, with `--!strict` |
+| Output | Lua 5.1 to 5.4 and [LuaJIT](https://luajit.org) | Luau, with `--!strict` |
 | Compiler written in | Fennel (self-hosted) | Luau |
-| Types | None | Luau type annotations, generics, aliases, checked by `luau-analyze` |
+| Types | None | Luau type annotations, generics, aliases, checked by [`luau-analyze`](https://github.com/luau-lang/luau) |
 | Runtime library | None | None |
 | Native code | No | `@native` and `(native)` |
 | Compile and run | `fennel file.fnl` | `taro run file.taro` |
@@ -23,8 +23,8 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | Error positions | Compile errors at source lines | Compile errors and `check` diagnostics at source line and column; runtime errors from `taro run` at source lines |
 | Multi-file builds | Per file, `--require-as-include` | `taro build src -o out` |
 | Macros at compile time | Sandboxed compiler environment | `loadstring` in the host, with a fixed set of helpers |
-| Formatter | fnlfmt, a separate tool | `taro fmt`, which re-indents and respaces but keeps line breaks |
-| Editor support | Plugins for Emacs, Vim, VS Code and others | A VS Code extension with a TextMate grammar, in `editors/vscode` |
+| Formatter | [fnlfmt](https://git.sr.ht/~technomancy/fnlfmt), a separate tool | `taro fmt`, which re-indents and respaces but keeps line breaks |
+| Editor support | Plugins for Emacs, Vim, [VS Code](https://code.visualstudio.com) and others | A VS Code extension with a [TextMate grammar](https://macromates.com/manual/en/language_grammars), in `editors/vscode` |
 
 ## Syntax
 

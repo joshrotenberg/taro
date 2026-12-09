@@ -1,6 +1,6 @@
 # Taro for VS Code
 
-Syntax highlighting, formatting, bracket matching and comment toggling for [Taro](https://github.com/joshrotenberg/taro) `.taro` files.
+Syntax highlighting, formatting, bracket matching and comment toggling for [Taro](https://github.com/joshrotenberg/taro) `.taro` files in [VS Code](https://code.visualstudio.com).
 
 ## Install
 
@@ -37,7 +37,7 @@ The command runs in the document's workspace folder. If the document does not pa
 | `fn`, `local`, `var`, `macro`, `type-alias`, `export-type` and the name they define | `storage.type.*`, `entity.name.*`, `variable.other.definition` |
 | Special forms at the head of a list: `if`, `let`, `each`, `case`, ... | `keyword.control` |
 | Operators at the head of a list: `+`, `..`, `=`, `->`, `.`, `:`, ... | `keyword.operator` |
-| The function called by a list, with Luau builtins and library functions marked | `entity.name.function.call`, `support.function.*` |
+| The function called by a list, with [Luau](https://luau.org) builtins and library functions marked | `entity.name.function.call`, `support.function.*` |
 | Type annotations: `x: number`, `[{: x}: Point]`, `-> string` | `entity.name.type` |
 | Keyword strings `:name`, strings and escapes, invalid escapes such as `\q` | `constant.other.keyword`, `string.quoted.double`, `constant.character.escape`, `invalid.illegal` |
 | Numbers, `true`, `false`, `nil`, `...`, `self` | `constant.numeric`, `constant.language`, `variable.language` |
@@ -45,8 +45,8 @@ The command runs in the document's workspace folder. If the document does not pa
 | `#` before a hash function, and its arguments `$`, `$1` to `$9`, `$...` | `keyword.operator.macro`, `variable.parameter.hash` |
 | `; comments` | `comment.line.semicolon` |
 
-The grammar is a TextMate grammar, `syntaxes/taro.tmLanguage.json`, so editors that read TextMate grammars, such as Sublime Text, can use it too.
+The grammar is a [TextMate grammar](https://macromates.com/manual/en/language_grammars), `syntaxes/taro.tmLanguage.json`, so editors that read TextMate grammars, such as [Sublime Text](https://www.sublimetext.com), can use it too.
 
 ## Tests
 
-`npm ci && npm test` runs the formatter through the repository's `cli.luau`, when `lune` is installed, and tokenizes example forms with `vscode-textmate`, the engine VS Code uses, and checks their scopes. It also checks that every `.taro` file under `examples/` and `bench/`, and every Taro block in the docs, tokenizes with no invalid token and every bracket closed. `./scripts/test.sh` runs these tests when `npm` is installed.
+`npm ci && npm test` runs the formatter through the repository's `cli.luau`, when [`lune`](https://github.com/lune-org/lune) is installed, and tokenizes example forms with [`vscode-textmate`](https://github.com/microsoft/vscode-textmate), the engine VS Code uses, and checks their scopes. It also checks that every `.taro` file under `examples/` and `bench/`, and every Taro block in the docs, tokenizes with no invalid token and every bracket closed. `./scripts/test.sh` runs these tests when `npm` is installed.
