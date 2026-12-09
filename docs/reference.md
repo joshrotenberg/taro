@@ -302,6 +302,19 @@ An `or` whose alternatives bind no names compiles to one test, `(x == "a" or x =
   _ nil)
 ```
 
+`case-try` runs a pipeline of steps. It matches a value against the first pattern; when it matches, the next form runs with the pattern's names bound and its value is matched against the next pattern, and so on. The form after the last pattern is the result:
+
+```clojure
+(case-try (io.open path)
+  f (f:read :a)
+  text (parse text)
+  (catch (nil err) (print err)))
+```
+
+The first value that fails to match is matched against the clauses of `(catch pattern body ...)`, which comes last; with no catch clause matching, the result is `nil`. Without `catch`, the result is the value that failed to match, as many values as the failed pattern looks at: one for `x`, two for `(true v)`. Fennel gives back all of them. `match-try` is `case-try` with `match` patterns, which compare against existing locals.
+
+`case-try` expands to nested `case` forms, each holding a copy of the catch clauses. In a function that returns several values, end the catch clauses with one that always matches, such as `_ (values nil nil)`, so that every branch gives the same number of values under strict `luau-analyze`. `catch` is not reserved outside `case-try`.
+
 ## Modules
 
 A file is a module: its last form is the value that `require` returns. Require another module by the path to its compiled `.luau` file, without the extension, as Luau resolves it:

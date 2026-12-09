@@ -34,7 +34,7 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing hashfn not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing hashfn case-try match-try not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -2419,9 +2419,90 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return fnNode
 	end
 
+	-- (case-try value pattern1 body1 pattern2 body2 ... (catch pattern body ...)) is nested
+	-- cases: value is matched against pattern1, then body1 against pattern2, and so on, and
+	-- the last body is the result. Each case also tries the catch clauses, so they see the
+	-- first value that fails to match. Without catch clauses, that value is the result.
+	local function tryForm(node: Node): Node
+		local how = node.items[1]
+		local op = how.value
+		local steps = table.move(node.items, 2, #node.items, 1, {})
+		local catches: {Node}? = nil
+		local last = steps[#steps]
+		if last and isForm(last, "catch") then
+			table.remove(steps)
+			catches = table.move(last.items, 2, #last.items, 1, {})
+			if #(catches :: {Node}) == 0 or #(catches :: {Node}) % 2 ~= 0 then
+				fail(last, "catch expects a pattern and a body for each clause")
+			end
+		end
+		if #steps < 3 or #steps % 2 ~= 1 then
+			fail(node, op .. " expects a value, then a pattern and a body for each step")
+		end
+		-- How many values a pattern looks at: a list at the top matches several.
+		local function arity(pattern: Node): number
+			if pattern.kind ~= "list" or #pattern.items == 0 then
+				return 1
+			elseif isForm(pattern, "where") and pattern.items[2] then
+				return arity(pattern.items[2])
+			elseif isForm(pattern, "or") then
+				local most = 1
+				for i = 2, #pattern.items do
+					most = math.max(most, arity(pattern.items[i]))
+				end
+				return most
+			elseif isForm(pattern, "=") then
+				return 1
+			end
+			return #pattern.items
+		end
+		local function fresh(): Node
+			state.gensyms += 1
+			local name = rename(how, "__taro_g" .. state.gensyms .. "_unmatched")
+			name.gensym = true
+			return name
+		end
+		local function build(index: number, subject: Node): Node
+			local pattern = steps[index]
+			local result = if index + 1 == #steps then steps[index + 1] else build(index + 2, steps[index + 1])
+			local items = { rename(how, if op == "match-try" then "match" else "case"), subject, pattern, result }
+			if catches then
+				table.move(catches, 1, #catches, #items + 1, items)
+			else
+				-- Give back the values that failed to match, as many as the pattern looks at.
+				local names: {Node} = {}
+				local patterns: {Node} = {}
+				for _ = 1, arity(pattern) do
+					local name = fresh()
+					table.insert(names, name)
+					table.insert(patterns, rename(name, "?" .. name.value))
+				end
+				local fallback = table.clone(how)
+				fallback.kind = "list"
+				fallback.value = ""
+				if #patterns == 1 then
+					table.insert(items, patterns[1])
+					table.insert(items, names[1])
+				else
+					fallback.items = patterns
+					table.insert(items, fallback)
+					local values = table.clone(fallback)
+					values.items = { rename(how, "values"), table.unpack(names) }
+					table.insert(items, values)
+				end
+			end
+			local case = table.clone(node)
+			case.items = items
+			return case
+		end
+		return build(2, steps[1])
+	end
+
 	function expandForm(node: Node, depth: number): Node
 		node = expandHead(node, depth)
-		if isForm(node, "hashfn") then
+		if isForm(node, "case-try") or isForm(node, "match-try") then
+			return expandForm(tryForm(node), depth + 1)
+		elseif isForm(node, "hashfn") then
 			if #node.items ~= 2 then
 				fail(node, "hashfn expects one form")
 			end

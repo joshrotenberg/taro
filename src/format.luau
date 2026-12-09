@@ -17,7 +17,7 @@ type Token = { kind: TokenKind, text: string, newlines: number }
 -- first argument when it is on the head's line.
 local bodyForms: {[string]: boolean} = {}
 for name in ([[fn macro local var set tset let when while for each icollect collect fcollect
-	accumulate faccumulate case match doto comment type-alias export-type]]):gmatch("%S+") do
+	accumulate faccumulate case match case-try match-try catch doto comment type-alias export-type]]):gmatch("%S+") do
 	bodyForms[name] = true
 end
 
