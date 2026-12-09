@@ -51,7 +51,12 @@ local function emit(node: Node, path: string, results: boolean?): string
 
 	visit = function(at: Node): string
 		local items = at.items
-		if at.kind == "symbol" then
+		-- A string or keyword is a singleton type, as in {:kind "circle"}.
+		if at.kind == "string" then
+			return ("%q"):format(at.value)
+		elseif at.kind == "symbol" and at.value:match("^:.") then
+			return ("%q"):format(at.value:sub(2))
+		elseif at.kind == "symbol" then
 			local name = at.value
 			local optional = name:sub(-1) == "?"
 			if optional then

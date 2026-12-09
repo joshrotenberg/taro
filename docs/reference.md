@@ -94,6 +94,44 @@ Anywhere else, `(values x)` with one value is just `x`, and `(values a b)` is a 
 
 Declare several results with a type pack: `(fn divmod [a: number b: number] -> (values number number) ...)` gives `: (number, number)`. The last type in a pack or in a function type's arguments can be variadic: `(-> [number ...string] (values ...number))` gives `((number, ...string) -> (...number))`.
 
+## Pattern matching
+
+```clojure
+(case shape
+  {:kind :circle : r} (* 3 r r)
+  {:kind :rect : w : h} (* w h)
+  _ 0)
+```
+
+`case` tries each pattern in order and evaluates the body of the first that matches, with the pattern's names bound. Each clause is one pattern and one body form. With no match the result is `nil`.
+
+| Pattern | Matches | Binds |
+| --- | --- | --- |
+| `1`, `"s"`, `:kw`, `true`, `false`, `nil` | An equal value | |
+| `_` | Anything | |
+| `x` | Any value except `nil` | `x` |
+| `?x` | Anything, including `nil` | `x` |
+| `[a b & rest]`, `[a &as all]` | A table whose elements match. Extra elements are allowed | The names inside |
+| `{:k p}`, `{: name}` | A table whose fields match | The names inside |
+| `[x x]` | A name repeated within one pattern must match equal values | `x` |
+| `(= y)` | A value equal to the expression `y` | |
+| `(where pattern guard ...)` | `pattern`, when every guard is truthy. Guards can use the pattern's names | The pattern's names |
+| `(ok value)` | At the top of a clause, matches several values, such as the results of `pcall` | Per value |
+
+`match` is the same as `case`, except that a name already bound as a local compares against that local instead of binding a new one: `(match x y :same _ :other)` tests `x == y`.
+
+```clojure
+(case (pcall risky n)
+  (true v) (.. "ok " v)
+  (_ ?err) (.. "failed: " (tostring err)))
+```
+
+The whole form compiles to one `if`/`elseif` chain with no closures. A guard refers to pattern names by the paths they were matched at, so a failing guard moves on to the next clause. A clause whose pattern always matches, such as `_` or `?err`, becomes the final `else`.
+
+Luau refines types through the generated tests, so matching `{:kind :circle}` on a union of tables with singleton `kind` fields narrows the type. In a function with a declared non-optional result type, end with a clause that always matches; otherwise the possible `nil` result is a type error.
+
+Not yet supported: `(or ...)` alternatives within a pattern ([#17](https://github.com/joshrotenberg/taro/issues/17)).
+
 ## Types and native code
 
 ```taro
@@ -110,6 +148,7 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 | `[number]` | `{number}` |
 | `{:label string :values [number]}` | `{label: string, values: {number}}` |
 | `{[string] number}` | `{[string]: number}` |
+| `"circle"`, `:circle` | `"circle"` (singleton type) |
 | `(\| number string)` | `(number \| string)` |
 | `(& Left Right)` | `(Left & Right)` |
 | `(-> [number number] number)` | `((number, number) -> number)` |

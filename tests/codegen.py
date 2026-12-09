@@ -134,6 +134,32 @@ class CodegenTests(unittest.TestCase):
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["3", "2", "true", "3"])
 
+    def test_case(self):
+        target = self.compile("""
+            (type-alias Shape (| {:kind "circle" :r number} {:kind "rect" :w number :h number}))
+            (fn @native area [shape: Shape] -> number
+              (case shape
+                {:kind :circle : r} (* 3 r r)
+                {:kind :rect : w : h} (* w h)
+                _ 0))
+            (fn safe [n: number] -> string
+              (case (pcall (fn [] (if (> n 0) n (error "neg"))))
+                (true v) (.. "ok " v)
+                (_ ?msg) "err"))
+            (fn sum-two [xs: [number]] -> number
+              (match xs
+                (where [a b] (< a b)) (+ a b)
+                [a] a
+                _ 0))
+            (print (area {:kind :circle :r 1}) (area {:kind :rect :w 2 :h 3})
+                   (safe 1) (safe -1) (sum-two [1 2]) (sum-two [5]) (sum-two []))
+        """)
+        code = target.read_text()
+        self.assertIn('if type(shape) == "table" and shape.kind == "circle" and shape.r ~= nil then', code)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(),
+                         ["3", "6", "ok", "1", "err", "3", "5", "0"])
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):
@@ -149,6 +175,7 @@ class CodegenTests(unittest.TestCase):
             '(var n: number 0) (set n "wrong") n',
             '(each [i: string x (ipairs [1 2])] (print i x))',
             '(fn total [...: number] (select "#" ...)) (total 1 "wrong")',
+            '(fn f [x: number] -> string (case x 1 "one")) (f 1)',
             '(fn f [] -> (values number string) (values 1 2)) (f)',
             '(fn f [] -> (values number number) (values 1 2)) (local (a: string b) (f)) a',
         ]:
