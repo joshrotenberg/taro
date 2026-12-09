@@ -130,7 +130,7 @@ The whole form compiles to one `if`/`elseif` chain with no closures. A guard ref
 
 Luau refines types through the generated tests, so matching `{:kind :circle}` on a union of tables with singleton `kind` fields narrows the type. In a function with a declared non-optional result type, end with a clause that always matches; otherwise the possible `nil` result is a type error.
 
-Not yet supported: `(or ...)` alternatives within a pattern.
+Not yet supported: `(or ...)` alternatives within a pattern ([#17](https://github.com/joshrotenberg/taro/issues/17)).
 
 ## Types and native code
 
