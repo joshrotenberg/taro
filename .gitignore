@@ -4,3 +4,4 @@
 examples/*.luau
 # Left behind only if check is interrupted
 .taro-check/
+/dist/

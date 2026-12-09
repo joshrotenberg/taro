@@ -20,6 +20,7 @@ rokit install
 | `src/macros.luau` | Forms and helper functions for macro code at compile time |
 | `src/taro.luau` | Compiler: nodes to a Luau module |
 | `cli.luau` | Lune command-line driver |
+| `scripts/bundle.luau` | Bundles `cli.luau` and `src/` into one file for `lune build` |
 | `tests/unit.luau` | Runtime results and compile errors, run with `luau` |
 | `tests/codegen.py` | Strict `luau-analyze`, `--codegen` runs and native assembly checks |
 | `tests/docs.luau` | Examples in `docs/reference.md` and `README.md`, run with `lune` |
@@ -34,3 +35,17 @@ rokit install
 - Generated code must pass `luau-analyze` in `--!strict` mode.
 - Update `docs/reference.md` and add a line under "Unreleased" in `CHANGELOG.md`.
 - `./scripts/test.sh` must pass. CI runs the same script.
+
+## Releases
+
+1. Set `version` in `cli.luau`, and rename "Unreleased" in `CHANGELOG.md` to `## <version>`.
+2. Merge, then push a tag `v<version>` on main.
+
+The release workflow checks that the tag matches `cli.luau` and that the changelog has a section for the version, runs the tests, builds an executable for each platform, and publishes `taro-<version>-<os>-<arch>.zip` assets that Rokit can install.
+
+To build an executable for your own platform:
+
+```sh
+lune run scripts/bundle.luau dist/taro.luau
+lune build dist/taro.luau -o dist/taro
+```

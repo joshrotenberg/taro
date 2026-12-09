@@ -13,6 +13,8 @@
 
 ### Added
 
+- Command line: `-o file.luau` writes the compiled module, `run file.taro args...` compiles and runs a program and its `.taro` modules in Lune, `repl` starts an interactive session, and `--version` prints the version. The compiler option `repl` keeps top-level names and macros between entries. ([#11](https://github.com/joshrotenberg/taro/issues/11))
+- Standalone `taro` executables for Linux, macOS and Windows, built by `scripts/bundle.luau` and `lune build` and published by the release workflow for each `v*` tag, installable with `rokit add joshrotenberg/taro`. ([#11](https://github.com/joshrotenberg/taro/issues/11))
 - `tests/docs.luau` checks the examples in `docs/reference.md` and `README.md` against the compiler, and runs in CI. ([#14](https://github.com/joshrotenberg/taro/issues/14))
 - Macros: `(macro name [params] body)`, quasiquote `` ` ``, unquote `,`, `,@`, quote `'`, auto-gensym `name#`, `gensym`, `sym`, `list`, `assert-compile`, and `(import-macros :./file)`. ([#5](https://github.com/joshrotenberg/taro/issues/5))
 - `(or ...)` alternatives in `case` and `match` patterns, at any depth. ([#17](https://github.com/joshrotenberg/taro/issues/17))
