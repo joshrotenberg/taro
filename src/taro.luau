@@ -646,8 +646,31 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			resultType = ": " .. Types.emit(items[start + 1], path, true)
 			start += 2
 		end
+		-- A string before other body forms is a docstring. A named function keeps it as a
+		-- `---` comment, which Luau tooling shows as documentation; otherwise it is dropped.
+		local doc = ""
+		if items[start] and items[start].kind == "string" and start < #items then
+			if named then
+				local text = items[start].value:gsub("[\0-\9\11-\31\127]", " ")
+				local lines = text:split("\n")
+				-- Lines after the first lose the indentation they share, as in Python's cleandoc.
+				local shared: number? = nil
+				for n = 2, #lines do
+					local leading = #(lines[n]:match("^ *") :: string)
+					if leading < #lines[n] then
+						shared = math.min(shared or leading, leading)
+					end
+				end
+				for n, line in lines do
+					line = (if n > 1 and shared then line:sub(shared + 1) else line):gsub("%s+$", "")
+					doc ..= (if line == "" then "---" else "--- " .. line) .. "\n"
+				end
+				doc ..= mark(node)
+			end
+			start += 1
+		end
 		local prefix = if native then "@native " else ""
-		return block(prefix .. header .. generics .. "(" .. table.concat(names, ", ") .. ")" .. resultType,
+		return doc .. block(prefix .. header .. generics .. "(" .. table.concat(names, ", ") .. ")" .. resultType,
 			withPrelude(prelude, body(items, start, scope, true)))
 	end
 
