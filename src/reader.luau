@@ -1,10 +1,11 @@
 --!strict
 
 type Kind = "list" | "vector" | "map" | "string" | "symbol" | "number"
--- `quoted` marks a symbol written in a macro template; `gensym` marks a unique name from gensym.
+-- `quoted` marks a symbol written in a macro template; `gensym` marks a unique name from gensym;
+-- `hash` marks an argument of a hash function, $1 to $9.
 export type Node = {
 	kind: Kind, value: string, items: {Node}, line: number, column: number,
-	quoted: boolean?, gensym: boolean?,
+	quoted: boolean?, gensym: boolean?, hash: boolean?,
 }
 
 local openKind: {[string]: Kind} = { ["("] = "list", ["["] = "vector", ["{"] = "map" }
@@ -14,7 +15,10 @@ local escapes: {[string]: string} = {
 	a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", v = "\v",
 }
 -- Characters that wrap the next form: 'x is (quote x), `x is (quasiquote x), and so on.
-local prefixes: {[string]: string} = { ["'"] = "quote", ["`"] = "quasiquote", [","] = "unquote" }
+-- `#` wraps a form as (hashfn form) only when one follows it; alone it is the length operator.
+local prefixes: {[string]: string} = {
+	["'"] = "quote", ["`"] = "quasiquote", [","] = "unquote", ["#"] = "hashfn",
+}
 local empty: {Node} = {}
 table.freeze(empty)
 
@@ -115,7 +119,7 @@ local function read(source: string, filename: string): {Node}
 			while offset <= #source and source:sub(offset, offset) ~= "\n" do
 				take()
 			end
-		elseif prefixes[ch] then
+		elseif prefixes[ch] and not (ch == "#" and peek():match("^[%s%)%]};]?$")) then
 			local name = prefixes[ch]
 			if ch == "," and peek() == "@" then
 				take()

@@ -58,6 +58,10 @@ local cases: {{string}} = {
 	-- Quote prefixes attach to their form.
 	{ "(macro m [x] ` (foo , x ,@ xs '  y))", "(macro m [x] `(foo ,x ,@xs 'y))\n" },
 	{ "`(when ,c\n,@body)", "`(when ,c\n   ,@body)\n" },
+	-- `#` before a form is a hash function; alone it is the length operator.
+	{ "(map #( + $1 1 ) xs)", "(map #(+ $1 1) xs)\n" },
+	{ "(#$ 1) (# [1]) (f # [1])", "(#$ 1) (# [1]) (f # [1])\n" },
+	{ "(map #(foo $1\nbar) xs)", "(map #(foo $1\n           bar) xs)\n" },
 	-- Whitespace.
 	{ "(fn f []\n\tx)", "(fn f []\n  x)\n" },
 	{ "(fn f []\r\n  x)\r\n", "(fn f []\n  x)\n" },

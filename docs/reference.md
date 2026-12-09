@@ -49,6 +49,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | --- | --- |
 | `(fn f [x: number] (+ x 1))` | Local recursive function with an optional Luau type name on the parameter |
 | `(fn [x] (+ x 1))` | Anonymous function |
+| `#(+ $1 1)`, `#(print $...)`, `#[$1 $2]` | Hash function: an anonymous function of its arguments `$1` to `$9`, or `$...` |
 | `(fn f [a ...] (g ...))` | Variable arguments. `...` must be the last parameter |
 | `(fn f [x] "Doubles x." (* x 2))` | A docstring: a string before other body forms, after the parameters and any return type |
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
@@ -77,6 +78,18 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(doto (make) (: :init) (table.insert 1))` | Evaluate a value once, call each form with it as the first argument, and give the value |
 
 The last expression of a file or function supplies its return value. Loops and `set` yield `nil`. Loop variables and parameters are immutable; bind a `var` inside the loop to change a copy. Loop bindings take type annotations, such as `(for [i: number 1 3] ...)`.
+
+A hash function `#form` is `(fn [$1 ... $n] form)`, where `$n` is the highest argument the form uses, so `#(+ $2 1)` takes two arguments and ignores the first. `$` means `$1`, `$1.name` and `($:upper)` index it, and `#(g $...)` takes any number of arguments, which cannot be combined with numbered ones. A hash function inside another has its own arguments. `#` followed by space or a closing bracket is still the length operator, `(# xs)`. Hash function arguments cannot be annotated; give the function a typed place, such as `(local inc: (-> [number] number) #(+ $1 1))` or a typed parameter, and Luau infers them:
+
+```clojure
+(fn apply [f: (-> [number] number) x: number] -> number (f x))
+(print (apply #(* $ 2) 5))
+```
+```luau
+print((apply((function(__taro_arg1)
+	return (__taro_arg1 * 2)
+end), 5)))
+```
 
 A named function keeps its docstring as `---` comment lines above the generated function, where Luau tooling shows them as documentation. Lines after the first lose the indentation they share. An anonymous function's docstring is dropped, and a body that is only a string returns it.
 
