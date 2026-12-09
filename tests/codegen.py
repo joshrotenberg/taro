@@ -426,11 +426,11 @@ class CodegenTests(unittest.TestCase):
             '  `(let [tmp# ,a] (set ,a ,b) (set ,b tmp#)))\n')
         main = self.directory / "main.taro"
         main.write_text(
-            '(import-macros :./control)\n'
+            '(import-macros {: swap!} :./control c :./control)\n'
             '(var x: number 1)\n'
             '(var y: number 2)\n'
             '(swap! x y)\n'
-            '(unless (> x y) (print "unexpected"))\n'
+            '(c.unless (> x y) (print "unexpected"))\n'
             '(print x y)\n')
         result = run("lune", "run", "cli.luau", "check", main, check=False)
         self.assertEqual((result.returncode, result.stderr), (0, ""))

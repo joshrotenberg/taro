@@ -453,6 +453,9 @@ end
 | `name#` | In a quasiquote, a fresh name, the same within one evaluation of the quasiquote |
 | `'form` | Quote: build `form` as data, without unquoting |
 | `(import-macros :./file)` | Make the macros defined in `file.taro` available, relative to this file. Importing a file again, directly or through another macro module, is allowed; a different macro with a name already defined is an error |
+| `(import-macros {: unless :swap! swap} :./file)` | Import only the named macros, `swap!` under the name `swap`. A name the file does not define is an error |
+| `(import-macros c :./file)` | Bind the file's macros to `c`: `(c.unless ...)` expands `unless`, and `unless` alone stays free |
+| `(import-macros {: a} :./x c :./y)` | Several binding and path pairs |
 
 A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is `"list"`, `"vector"`, `"map"`, `"symbol"`, `"string"` or `"number"`. Lists, vectors and tables keep their elements in `items`, so destructure with `(macro m [{:items [a b]}] ...)`. Macro bodies are ordinary Taro and can use Luau's standard library, plus:
 
@@ -487,5 +490,5 @@ A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is 
 
 **Positions.** Forms built by a macro carry the position of the macro call, and arguments keep their own, so compile errors and `check` diagnostics point at the call or at the argument.
 
-**How it works.** The compiler expands each top-level form after the macros defined before it, then compiles the result. A macro body compiles with the Taro compiler and runs through `loadstring`, which the Luau CLI and Lune provide. `import-macros` reads the other file through `options.readModule`, which the CLI supplies, and keeps only its `macro` definitions; that file still builds as a module that returns `nil`. To share helper functions between macros, define them with `(macros ...)`. `in-scope?` is not available, because macros are expanded before any local is compiled.
+**How it works.** The compiler expands each top-level form after the macros defined before it, then compiles the result. A macro body compiles with the Taro compiler and runs through `loadstring`, which the Luau CLI and Lune provide. `import-macros` reads the other file through `options.readModule`, which the CLI supplies, and keeps only the macros it defines with `macro` and `macros`. The macros it imports are not passed on, though its templates can use them. That file still builds as a module that returns `nil`. To share helper functions between macros, define them with `(macros ...)`. `in-scope?` is not available, because macros are expanded before any local is compiled.
 

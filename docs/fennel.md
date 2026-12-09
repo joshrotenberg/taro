@@ -138,7 +138,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | --- | --- | --- |
 | `(macro name [args] ...)` | Same | |
 | `(macros {:name (fn ...)})` | Same | Any expression that gives a table of functions, so macros can share helper functions |
-| `(import-macros {: m} :module)` | Different | `(import-macros :./module)` imports every macro the module defines. Importing a module twice is allowed, as in Fennel |
+| `(import-macros {: m} :module)`, `(import-macros M :module)` | Same | Module paths are relative files, such as `:./module`. Also `(import-macros :./module)`, which imports every macro the module defines. Importing a module twice is allowed, as in Fennel |
 | `name#` auto-gensym | Same | |
 | `gensym`, `sym`, `list`, `sym?`, `list?`, `assert-compile` | Same | Also `vector?` and `map?` |
 | `table?`, `sequence?`, `varg?`, `multi-sym?`, `macroexpand`, `view` | Same | `macroexpand` expands nested macro calls too |
