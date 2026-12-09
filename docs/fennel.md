@@ -29,7 +29,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | Fennel | Status | Taro |
 | --- | --- | --- |
 | `;` comments | Same | |
-| `(comment ...)` | No | |
+| `(comment ...)` | Same | Compiles to no code |
 | `:keyword` strings | Same | |
 | `[1 2]` tables, `{:k v}` | Same | |
 | `{: x : y}` shorthand in table literals | No | Only in patterns |
@@ -66,7 +66,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | Table destructuring `{: x :key y}` | Same | |
 | `(set x v)`, `(set t.k v)`, `(set (. t k) v)` | Same | |
 | `(set (a b) (f))` | Same | |
-| `(tset t k v)` | No | `(set (. t k) v)` |
+| `(tset t k v)` | Same | Also `(set (. t k) v)` |
 | `(global name v)` | No | `(set _G.name v)` |
 | `(pick-values n ...)` | No | |
 | `(with-open [f (io.open ...)] ...)` | No | |
@@ -100,8 +100,8 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | Fennel | Status | Taro |
 | --- | --- | --- |
 | Arithmetic, comparison, `and`, `or`, `not`, `..` | Same | `//` floor division |
-| `not=` | No | `~=` |
-| `(length x)` | No | `(# x)` |
+| `not=` | Same | Also `~=` |
+| `(length x)` | Same | Also `(# x)` |
 | `lshift`, `rshift`, `band`, `bor`, `bxor`, `bnot` | No | `bit32` library |
 | `(. t k1 k2)` | Same | |
 | `(?. t k1 k2)` nil-safe lookup | Same | Nested `if v ~= nil` tests, so Luau narrows each level |
