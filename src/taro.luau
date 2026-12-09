@@ -16,12 +16,12 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each values native type-alias not # . :: -> :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each case match values native type-alias not # . :: -> :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
 local blockForms: {[string]: boolean} = {}
-for name in ("do let when while for each set"):gmatch("%S+") do
+for name in ("do let when while for each set case match"):gmatch("%S+") do
 	blockForms[name] = true
 end
 local isIdentifier = Types.identifier
@@ -593,6 +593,190 @@ local function compile(source: string, filename: string?, options: Options?): st
 		return if tail and not items[i] then code .. "\nreturn nil" else code
 	end
 
+	type CaseBinding = { name: Node, path: string }
+
+	-- Compile one case pattern against the Luau expression `path`. Tests are joined with `and`;
+	-- each test may index `path` because earlier tests have checked that it is a table.
+	local function casePattern(pattern: Node, path: string, env: Env, pin: boolean,
+		tests: {string}, binds: {CaseBinding}, bound: {[string]: string})
+		local function requireTable()
+			table.insert(tests, "type(" .. path .. ") == \"table\"")
+		end
+		if pattern.kind == "number" or pattern.kind == "string" then
+			table.insert(tests, path .. " == " .. emit(pattern, env))
+		elseif pattern.kind == "symbol" then
+			local name = pattern.value
+			if (name:sub(1, 1) == ":" and #name > 1) or literals[name] then
+				table.insert(tests, path .. " == " .. emit(pattern, env))
+			elseif name ~= "_" then
+				local nilable = name:sub(1, 1) == "?" and #name > 1
+				local real = if nilable then name:sub(2) else name
+				local id = rename(pattern, real)
+				if bound[real] then
+					-- A repeated name must match the same value each time.
+					table.insert(tests, path .. " == " .. bound[real])
+				elseif pin and env[real] and not nilable then
+					table.insert(tests, path .. " == " .. env[real].target)
+				else
+					bind(id, {}, false) -- validates the name
+					if not nilable then
+						table.insert(tests, path .. " ~= nil")
+					end
+					bound[real] = path
+					table.insert(binds, { name = id, path = path })
+				end
+			end
+		elseif pattern.kind == "vector" then
+			requireTable()
+			local items = pattern.items
+			local position, i = 1, 1
+			while i <= #items do
+				local item = items[i]
+				if token(item, "&as") or token(item, "&") then
+					local target = items[i + 1]
+					if token(item, "&as") and (not target or items[i + 2]) then
+						fail(item, "&as expects one name at the end of a pattern")
+					elseif not target or (items[i + 2] and not token(items[i + 2], "&as")) then
+						fail(item, "& expects one rest pattern at the end")
+					end
+					local value = if token(item, "&as") then path else "{table.unpack(" .. path .. ", " .. position .. ")}"
+					casePattern(target, value, env, pin, tests, binds, bound)
+					i += 2
+				else
+					casePattern(item, path .. "[" .. position .. "]", env, pin, tests, binds, bound)
+					position += 1
+					i += 1
+				end
+			end
+		elseif pattern.kind == "map" then
+			requireTable()
+			local items = pattern.items
+			if #items % 2 ~= 0 then
+				fail(pattern, "map pattern expects key/pattern pairs")
+			end
+			for i = 1, #items, 2 do
+				local key, child = items[i], items[i + 1]
+				local value: string
+				if token(key, "&as") then
+					value = path
+				elseif token(key, ":") then
+					if child.kind ~= "symbol" then
+						fail(key, "':' shorthand expects a name")
+					end
+					value = field(path, if child.value:sub(1, 1) == "?" then child.value:sub(2) else child.value)
+				elseif key.kind == "symbol" and key.value:match("^:.") then
+					value = field(path, key.value:sub(2))
+				else
+					value = path .. "[" .. emit(key, env) .. "]"
+				end
+				casePattern(child, value, env, pin, tests, binds, bound)
+			end
+		elseif isForm(pattern, "=") then
+			if #pattern.items ~= 2 then
+				fail(pattern, "(= value) expects one value")
+			end
+			table.insert(tests, path .. " == " .. emit(pattern.items[2], env))
+		elseif isForm(pattern, "where") then
+			fail(pattern, "where must wrap a whole case clause pattern")
+		elseif isForm(pattern, "or") then
+			fail(pattern, "or patterns are not supported yet")
+		else
+			fail(pattern, "expected a case pattern")
+		end
+	end
+
+	-- A list pattern such as (true value) matches several values, unless it is a pin or a guard.
+	local function multiPattern(pattern: Node): boolean
+		return pattern.kind == "list" and not isForm(pattern, "=") and not isForm(pattern, "where") and not isForm(pattern, "or")
+	end
+
+	local function caseStatement(node: Node, env: Env, tail: boolean, pin: boolean): string
+		local items = node.items
+		local name = items[1].value
+		if not items[2] then
+			fail(node, name .. " expects a value and pattern/body pairs")
+		end
+		if (#items - 2) % 2 ~= 0 then
+			fail(items[#items], name .. " expects a body after each pattern")
+		end
+		-- Several values are kept when a clause matches a list pattern such as (ok value).
+		local count = 1
+		for i = 3, #items, 2 do
+			local pattern = if isForm(items[i], "where") and items[i].items[2] then items[i].items[2] else items[i]
+			if multiPattern(pattern) then
+				if #pattern.items == 0 then
+					fail(pattern, "expected a case pattern")
+				end
+				count = math.max(count, #pattern.items)
+			end
+		end
+		local lines: {string} = {}
+		local values: {string} = {}
+		local subject = items[2]
+		local binding = if subject.kind == "symbol" then env[subject.value] else nil
+		if count == 1 and binding and binding.target ~= "..." then
+			values[1] = binding.target
+		else
+			for i = 1, count do
+				values[i] = temporary()
+			end
+			local value = if count > 1 then multiValue(subject, env) else emit(subject, env)
+			table.insert(lines, "local " .. table.concat(values, ", ") .. " = " .. (if value == "" then "nil" else value))
+		end
+
+		local code = ""
+		local exhaustive = false
+		for i = 3, #items, 2 do
+			local pattern, guards = items[i], {} :: {Node}
+			if isForm(pattern, "where") then
+				if not pattern.items[2] then
+					fail(pattern, "where expects a pattern and guards")
+				end
+				guards = table.move(pattern.items, 3, #pattern.items, 1, {})
+				pattern = pattern.items[2]
+			end
+			local tests: {string}, binds: {CaseBinding}, bound: {[string]: string} = {}, {}, {}
+			if multiPattern(pattern) then
+				for j, item in pattern.items do
+					casePattern(item, values[j], env, pin, tests, binds, bound)
+				end
+			else
+				casePattern(pattern, values[1], env, pin, tests, binds, bound)
+			end
+			-- Guards see pattern names as the paths they were matched at.
+			local guardEnv = table.clone(env)
+			for _, entry in binds do
+				guardEnv[entry.name.value] = { target = entry.path, mutable = false }
+			end
+			for _, guard in guards do
+				table.insert(tests, emit(guard, guardEnv))
+			end
+			local branchEnv = table.clone(env)
+			local prelude: {string} = {}
+			for _, entry in binds do
+				table.insert(prelude, "local " .. bind(entry.name, branchEnv, false) .. " = " .. entry.path)
+			end
+			local inner = withPrelude(prelude, body({items[i + 1]}, 1, branchEnv, tail))
+			local opening = if #tests == 0 and code ~= "" then "else"
+				elseif #tests == 0 then "if true then"
+				else (if code == "" then "if " else "elseif ") .. table.concat(tests, " and ") .. " then"
+			code ..= (if code == "" then "" else "\n") .. opening .. (if inner ~= "" then "\n" .. indent(inner) else "")
+			if #tests == 0 then
+				exhaustive = true
+				break
+			end
+		end
+		if code ~= "" then
+			table.insert(lines, code .. "\nend")
+		end
+		if tail and not exhaustive then
+			table.insert(lines, "return nil")
+		end
+		local result = table.concat(lines, "\n")
+		-- Keep the temporaries scoped to the case when it is not the last statement.
+		return if tail or #values == 0 or values[1] == (binding and binding.target) then result else block("do", result)
+	end
+
 	local function setTarget(target: Node, env: Env): string
 		if target.kind == "symbol" and (target.value:sub(1, 1) == ":" or literals[target.value] or target.value == "...") then
 			return fail(target, "set expects a var, a field or a (. table key) target")
@@ -784,6 +968,8 @@ local function compile(source: string, filename: string?, options: Options?): st
 			return finish(forStatement(node, env), "nil")
 		elseif op == "each" then
 			return finish(eachStatement(node, env), "nil")
+		elseif op == "case" or op == "match" then
+			return caseStatement(node, env, tail, op == "match")
 		elseif op == "set" then
 			return finish(setStatement(node, env), "nil")
 		elseif op == "->" then
