@@ -696,11 +696,61 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			withPrelude(prelude, body(items, start, scope, true)))
 	end
 
+	local comparisons: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = true, ["<="] = true, [">"] = true, [">="] = true }
+	-- What (+), (*), (..), (and) and (or) give with no operands, as in Fennel.
+	local identities: {[string]: string} = { ["+"] = "0", ["*"] = "1", [".."] = '""', ["and"] = "true", ["or"] = "false" }
+
 	local function operation(node: Node, env: Env, op: string): string
 		local items = node.items
 		local n = #items - 1
 		if n == 1 and (op == "-" or op == "not" or op == "#") then
 			return "(" .. mark(node) .. op .. " " .. emit(items[2], env) .. ")"
+		elseif n == 1 and op == "/" then
+			return "(" .. mark(node) .. "1 / " .. emit(items[2], env) .. ")"
+		elseif n == 1 and identities[op] then
+			-- One operand is its own result, kept to one value.
+			return "(" .. mark(node) .. emit(items[2], env) .. ")"
+		elseif n == 0 and identities[op] then
+			return mark(node) .. identities[op]
+		elseif n > 2 and comparisons[op] then
+			-- (< a b c) is (and (< a b) (< b c)). A middle operand that is not a name or a
+			-- literal is bound once, with the operands before it, so each runs once, in order.
+			local operands = table.move(items, 2, #items, 1, {})
+			local last = 0
+			for i = 2, n - 1 do
+				if operands[i].kind ~= "symbol" and operands[i].kind ~= "number" and operands[i].kind ~= "string" then
+					last = i
+				end
+			end
+			local bindings: {Node} = {}
+			for i = 1, last do
+				local operand = operands[i]
+				local binding = if operand.kind == "symbol" then env[operand.value] else nil
+				if operand.kind ~= "number" and operand.kind ~= "string" and not (operand.kind == "symbol"
+					and (operand.value:match("^:.") or literals[operand.value] or (binding and not binding.mutable))) then
+					state.gensyms += 1
+					local name = rename(items[1], "__taro_g" .. state.gensyms .. "_operand")
+					name.gensym = true
+					table.insert(bindings, name)
+					table.insert(bindings, operand)
+					operands[i] = name
+				end
+			end
+			local tests: {Node} = { rename(items[1], "and") }
+			for i = 1, n - 1 do
+				local test = table.clone(node)
+				test.items = { items[1], operands[i], operands[i + 1] }
+				table.insert(tests, test)
+			end
+			local chain = table.clone(node)
+			chain.items = tests
+			if #bindings == 0 then
+				return emit(chain, env)
+			end
+			local vector: Node = { kind = "vector", value = "", items = bindings, line = node.line, column = node.column }
+			local letNode = table.clone(node)
+			letNode.items = { rename(items[1], "let"), vector, chain }
+			return emit(letNode, env)
 		end
 		if op == "not" or op == "#" or n < 2 or (binaryOnly[op] and n ~= 2) then
 			fail(node, "wrong number of operands for " .. items[1].value)
@@ -825,7 +875,31 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if not items[2] then
 				fail(node, ": expects an object and a method name")
 			end
-			parts[1], method, first = items[2], methodName(items[3], node), 4
+			local name = items[3]
+			local literal = if name and name.kind == "string" then name.value
+				elseif name and name.kind == "symbol" and name.value:match("^:.") then name.value:sub(2)
+				else nil
+			if name and not (literal and isIdentifier(literal)) then
+				-- A method name that is not a literal identifier is looked up: obj[name](obj, ...).
+				table.move(items, 2, #items, 1, parts)
+				local codes = sequence(parts, env, function(part)
+					return emit(part, env)
+				end)
+				local object = codes[1]
+				if not object:gsub("^\1[^\2]*\2", ""):match("^[%a_][%w_]*$") then
+					local buffer = hoist
+					if not buffer then
+						return "(function(o, k, ...) return o[k](o, ...) end)(" .. table.concat(codes, ", ") .. ")"
+					end
+					local saved = temporary()
+					table.insert(buffer, "local " .. saved .. " = " .. object)
+					object = saved
+				end
+				codes[1] = object
+				return prefixExpression(object) .. "[" .. codes[2] .. "](" .. object
+					.. (if #codes > 2 then ", " .. table.concat(codes, ", ", 3) else "") .. ")"
+			end
+			parts[1], method, first = items[2], methodName(name, node), 4
 		elseif head.kind == "symbol" and head.value:match("^[^:]+:[^:]+$") then
 			local owner, name = head.value:match("^([^:]+):([^:]+)$")
 			parts[1], method = rename(head, owner :: string), methodName(rename(head, ":" .. (name :: string)), head)
