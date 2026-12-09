@@ -28,7 +28,7 @@ rokit install
 | `tests/docs.luau` | Examples in `docs/reference.md` and `README.md`, run with `lune` |
 | `examples/` | Example programs, compiled and run by the codegen tests |
 | `docs/reference.md` | Language reference |
-| `editors/vscode/` | VS Code extension: TextMate grammar, language configuration and grammar tests |
+| `editors/vscode/` | VS Code extension: TextMate grammar, language configuration, formatting provider and their tests |
 
 ## Changes
 
