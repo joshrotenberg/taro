@@ -2170,6 +2170,25 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if node.kind == "map" and #items % 2 ~= 0 then
 				fail(node, "map expects key/value pairs")
 			end
+			-- `{: x}` is `{:x x}`: a lone `:` key takes the name of the local after it.
+			if node.kind == "map" then
+				local expanded: {Node}? = nil
+				for i = 1, #items, 2 do
+					if token(items[i], ":") then
+						local value = items[i + 1]
+						if value.kind ~= "symbol" or not value.value:match("^[^:.]+$") or literals[value.value]
+							or value.value == "..." then
+							fail(items[i], "':' shorthand expects a name")
+						end
+						expanded = expanded or table.clone(items)
+						assert(expanded)[i] = {
+							kind = "string", items = items[i].items, value = value.value,
+							line = items[i].line, column = items[i].column,
+						}
+					end
+				end
+				items = expanded or items
+			end
 			local parts = sequence(items, env, function(item)
 				return emit(item, env)
 			end)

@@ -56,6 +56,7 @@ const cases = [
   ["(fn [x: number?] x)", "number?", "entity.name.type.taro"],
   ["(fn len [{: x : y}: Point] x)", "Point", "entity.name.type.taro"],
   ["(fn len [{: x : y}: Point] x)", ":", "keyword.operator.colon.taro"],
+  ["(print {: x :y 2})", ":", "keyword.operator.colon.taro"],
   ["(fn f [] -> string (g))", "->", "keyword.operator.arrow.taro"],
   ["(fn f [] -> string (g))", "string", "entity.name.type.taro"],
   ["(fn f [] -> string (g))", "g", "entity.name.function.call.taro"],
