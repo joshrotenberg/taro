@@ -34,7 +34,7 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing hashfn case-try match-try not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro macros macrodebug import-macros quote quasiquote unquote unquote-splicing hashfn case-try match-try not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -2118,7 +2118,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return mark(node) .. template(items[2], env, op == "quasiquote")
 		elseif op == "unquote" or op == "unquote-splicing" then
 			fail(node, op .. " must be inside a quasiquote")
-		elseif op == "macro" or op == "import-macros" then
+		elseif op == "macro" or op == "macros" or op == "import-macros" then
 			fail(node, op .. " must be at the top level of a file")
 		end
 		-- A statement form in an expression runs as statements before the expression, leaving
@@ -2229,9 +2229,27 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		assert(chunk)
 		local previous = state.site
 		state.site = node
-		local f = chunk(table.unpack(Macros.helpers(state)))
+		local f = chunk(table.unpack(Macros.helpers(state, macros)))
 		state.site = previous
 		return f
+	end
+
+	-- Check that `name`, written at `at`, can name a new macro.
+	local function checkMacroName(name: string, at: Node)
+		if literals[name] or not name:match("^[A-Za-z_][A-Za-z_0-9?!%-]*$") then
+			fail(at, "expected a macro name")
+		elseif special[name] or infix[name] then
+			fail(at, "cannot define a macro named " .. name .. "; it is a reserved form")
+		elseif macros[name] then
+			fail(at, "macro " .. name .. " is already defined")
+		end
+	end
+
+	local function addMacro(name: string, macro: Macro)
+		macros[name] = macro
+		if exports then
+			exports[name] = macro
+		end
 	end
 
 	local function defineMacro(node: Node)
@@ -2240,18 +2258,50 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if not name or name.kind ~= "symbol" or not params or params.kind ~= "vector" then
 			fail(node, "macro expects a name, a parameter vector and a body")
 		end
-		if literals[name.value] or not name.value:match("^[A-Za-z_][A-Za-z_0-9?!%-]*$") then
-			fail(name, "expected a macro name")
-		elseif special[name.value] or infix[name.value] then
-			fail(name, "cannot define a macro named " .. name.value .. "; it is a reserved form")
-		elseif macros[name.value] then
-			fail(name, "macro " .. name.value .. " is already defined")
-		end
+		checkMacroName(name.value, name)
 		local fnNode = table.clone(node)
 		fnNode.items = table.move(items, 3, #items, 2, { rename(items[1], "fn") })
-		macros[name.value] = loadMacro(node, fnNode, name.value)
-		if exports then
-			exports[name.value] = macros[name.value]
+		addMacro(name.value, loadMacro(node, fnNode, name.value))
+	end
+
+	-- (macros table) defines a macro for each function in the table, which is evaluated at
+	-- compile time like a macro body. Functions defined around the table can be shared.
+	local function defineMacros(node: Node)
+		if #node.items ~= 2 then
+			fail(node, "macros expects a table of macro functions, such as (macros {:name (fn [x] ...)})")
+		end
+		local vector: Node = { kind = "vector", value = "", items = {}, line = node.line, column = node.column }
+		local fnNode = table.clone(node)
+		fnNode.items = { rename(node.items[1], "fn"), vector, node.items[2] }
+		local make = loadMacro(node, fnNode, "macros")
+		local previous = state.site
+		state.site = node
+		local ok, result = pcall(make)
+		state.site = previous
+		if not ok then
+			local err: any = result
+			if type(err) == "table" and type(err.taro) == "string" then
+				error(err.taro, 0)
+			end
+			fail(node, "macros failed: " .. (tostring(err):gsub("^taro%-macro:%d+: ", "")))
+		end
+		local value: any = result
+		if type(value) ~= "table" or type(value.kind) == "string" then
+			fail(node.items[2], "macros expects a table of macro functions, got " .. typeof(value))
+		end
+		local names: {string} = {}
+		for key, macro in value do
+			if type(key) ~= "string" then
+				fail(node.items[2], "macros expects string keys, got " .. typeof(key))
+			elseif type(macro) ~= "function" then
+				fail(node.items[2], "macro " .. key .. " is " .. typeof(macro) .. ", not a function")
+			end
+			table.insert(names, key)
+		end
+		table.sort(names)
+		for _, name in names do
+			checkMacroName(name, node.items[2])
+			addMacro(name, value[name])
 		end
 	end
 
@@ -2285,12 +2335,17 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 	end
 
-	local function invoke(node: Node, macro: Macro): Node
+	local expandForm: (Node, number) -> Node
+
+	local function invoke(node: Node, macro: Macro, depth: number): Node
 		local name = node.items[1].value
-		local previousSite, previousFile = state.site, state.file
+		local previousSite, previousFile, previousExpand = state.site, state.file, state.expand
 		state.site, state.file = node, path
+		state.expand = function(form: Node): Node
+			return expandForm(form, depth + 1)
+		end
 		local result = table.pack(pcall(macro, table.unpack(node.items, 2)))
-		state.site, state.file = previousSite, previousFile
+		state.site, state.file, state.expand = previousSite, previousFile, previousExpand
 		if not result[1] then
 			local err: any = result[2]
 			if type(err) == "table" and type(err.taro) == "string" then
@@ -2331,17 +2386,28 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return value
 	end
 
-	local expandForm: (Node, number) -> Node
+	-- The macro a list calls, if any. A symbol from a macro template names a macro of the
+	-- file that defines that macro first, then one where the macro is called.
+	local function macroFor(node: Node): Macro?
+		local head = node.items[1]
+		if node.kind ~= "list" or not head or head.kind ~= "symbol" then
+			return nil
+		end
+		local scope = head.scope
+		return scope and scope[head.value] or macros[head.value]
+	end
 
 	-- Expand macro calls at the head of `node` until it is not one.
 	local function expandHead(node: Node, depth: number): Node
 		local steps = 0
-		while node.kind == "list" and node.items[1] and node.items[1].kind == "symbol" and macros[node.items[1].value] do
+		local macro = macroFor(node)
+		while macro do
 			steps += 1
 			if steps > 1000 or depth > 200 then
 				fail(node, "macro expansion of " .. node.items[1].value .. " does not terminate")
 			end
-			node = invoke(node, macros[node.items[1].value])
+			node = invoke(node, macro, depth)
+			macro = macroFor(node)
 		end
 		return node
 	end
@@ -2502,6 +2568,16 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		node = expandHead(node, depth)
 		if isForm(node, "case-try") or isForm(node, "match-try") then
 			return expandForm(tryForm(node), depth + 1)
+		elseif isForm(node, "macrodebug") then
+			-- The expansion as source text, for printing or for the REPL to show.
+			if #node.items ~= 2 then
+				fail(node, "macrodebug expects one form")
+			end
+			local text = table.clone(node)
+			text.kind = "string"
+			text.value = Macros.view(expandForm(node.items[2], depth + 1))
+			text.items = {}
+			return text
 		elseif isForm(node, "hashfn") then
 			if #node.items ~= 2 then
 				fail(node, "hashfn expects one form")
@@ -2538,6 +2614,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local node = expandHead(forms[i], 0)
 		if isForm(node, "macro") then
 			defineMacro(node)
+		elseif isForm(node, "macros") then
+			defineMacros(node)
 		elseif isForm(node, "import-macros") then
 			importMacros(node)
 		else

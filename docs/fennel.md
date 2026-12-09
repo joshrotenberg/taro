@@ -131,12 +131,14 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | Fennel | Status | Taro |
 | --- | --- | --- |
 | `(macro name [args] ...)` | Same | |
-| `(macros {:name (fn ...)})` | No | |
+| `(macros {:name (fn ...)})` | Same | Any expression that gives a table of functions, so macros can share helper functions |
 | `(import-macros {: m} :module)` | Different | `(import-macros :./module)` imports every macro the module defines |
 | `name#` auto-gensym | Same | |
 | `gensym`, `sym`, `list`, `sym?`, `list?`, `assert-compile` | Same | Also `vector?` and `map?` |
-| `table?`, `sequence?`, `varg?`, `multi-sym?`, `in-scope?`, `macroexpand`, `view` | No | |
-| `macrodebug` | No | |
+| `table?`, `sequence?`, `varg?`, `multi-sym?`, `macroexpand`, `view` | Same | `macroexpand` expands nested macro calls too |
+| `in-scope?` | No | Macros expand before compilation, so locals are not known yet |
+| `macrodebug` | Different | Gives the expansion as a string instead of printing it at compile time |
+| Template naming a macro its module imports | Different | Expands that macro; in Fennel it is an unknown name where the macro is called |
 | `eval-compiler` | No | |
 
 ## Types

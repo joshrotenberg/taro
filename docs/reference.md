@@ -405,6 +405,8 @@ end
 | Syntax | Meaning |
 | --- | --- |
 | `(macro name [params] body ...)` | Define a macro for the rest of the file. Only at the top level |
+| `(macros {:name (fn [params] body ...) ...})` | Define several macros. Only at the top level |
+| `(macrodebug form)` | The expansion of `form`, with every macro call expanded, as a string |
 | `` `form `` | Quasiquote: build `form` as data. Only in a macro body |
 | `,x` | Unquote: insert the value of `x`, a form, number, string, boolean or `nil` |
 | `,@xs` | Insert each item of the array `xs`. `,@...` inserts the macro's extra arguments |
@@ -421,10 +423,29 @@ A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is 
 | `(list a b ...)` | A list form |
 | `(sym? x)`, `(list? x)`, `(vector? x)`, `(map? x)` | Whether `x` is that kind of form |
 | `(assert-compile ok "message" form)` | A compile error at `form` when `ok` is falsy |
+| `(table? x)`, `(sequence? x)` | Whether `x` is a table or vector form. `table?` is also true for a table that is not a form |
+| `(varg? x)` | Whether `x` is the symbol `...` |
+| `(multi-sym? x)` | The parts of a symbol such as `a.b.c` or `obj:method`, as an array of strings, or `false` |
+| `(macroexpand form)` | `form` with every macro call in it expanded. Only while a macro call is expanded |
+| `(view x)` | Source text for a form, or for a string, number, boolean, `nil` or table |
 
-**Hygiene.** Names in a quasiquote mean whatever they mean where the macro is called. A macro that binds a name from a template, such as `` `(let [x 1] ...) ``, is a compile error, so it cannot capture the caller's `x`. Write `x#` or `(gensym)` for a private name, or `(sym :x)` to bind a name the caller can see on purpose. A local cannot have the name of a macro.
+`(macros ...)` evaluates its argument at compile time, like a macro body, and defines a macro for each function in the resulting table. Functions defined around the table are shared by the macros, also in a file read with `import-macros`:
+
+```clojure
+(macros
+  (let [wrap (fn [op x] `(,(sym op) ,x 1))]
+    {:inc (fn [x] (wrap :+ x))
+     :dec (fn [x] (wrap :- x))}))
+
+(print (inc 1) (dec 1))
+(print (macrodebug (inc (dec 5))))
+```
+
+`macrodebug` gives a string, so print it or evaluate it in the REPL to see the expansion. It prints `(+ (- 5 1) 1)` here. Fennel prints the expansion at compile time instead.
+
+**Hygiene.** Names in a quasiquote mean whatever they mean where the macro is called. A macro that binds a name from a template, such as `` `(let [x 1] ...) ``, is a compile error, so it cannot capture the caller's `x`. Write `x#` or `(gensym)` for a private name, or `(sym :x)` to bind a name the caller can see on purpose. A local cannot have the name of a macro. A list in a template whose head names a macro of the file that defines the template expands that macro, even when the calling file does not import it; a name made with `sym` refers to what is visible where the macro is called.
 
 **Positions.** Forms built by a macro carry the position of the macro call, and arguments keep their own, so compile errors and `check` diagnostics point at the call or at the argument.
 
-**How it works.** The compiler expands each top-level form after the macros defined before it, then compiles the result. A macro body compiles with the Taro compiler and runs through `loadstring`, which the Luau CLI and Lune provide. `import-macros` reads the other file through `options.readModule`, which the CLI supplies, and keeps only its `macro` definitions; that file still builds as a module that returns `nil`. Macro modules cannot yet share helper functions between macros other than by defining them inside each macro.
+**How it works.** The compiler expands each top-level form after the macros defined before it, then compiles the result. A macro body compiles with the Taro compiler and runs through `loadstring`, which the Luau CLI and Lune provide. `import-macros` reads the other file through `options.readModule`, which the CLI supplies, and keeps only its `macro` definitions; that file still builds as a module that returns `nil`. To share helper functions between macros, define them with `(macros ...)`. `in-scope?` is not available, because macros are expanded before any local is compiled.
 

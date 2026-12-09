@@ -120,6 +120,13 @@ do
 		["./control.taro"] = "(macro unless [test ...] `(when (not ,test) ,@...))",
 		["./a.taro"] = "(import-macros :./b)",
 		["./b.taro"] = "(import-macros :./a)",
+		["./inner.taro"] = "(macro inner [x] `(+ ,x 100))",
+		["./outer.taro"] = "(import-macros :./inner) (macro outer [x] `(inner ,x)) (macro named [] `(,(sym :inner) 1))",
+		["./shared.taro"] = [[
+(macros
+  (let [wrap (fn [op x] `(,(sym op) ,x 1))]
+    {:inc (fn [x] (wrap :+ x))
+     :dec (fn [x] (wrap :- x))}))]],
 	}
 	local options = {
 		readModule = function(required, from)
@@ -135,7 +142,57 @@ do
 	assert(not ok and tostring(err):find("import-macros cycle through ./a.taro", 1, true), tostring(err))
 	ok, err = pcall(taro.compile, "(import-macros :./missing)", "case.taro", options)
 	assert(not ok and tostring(err):find("cannot find ./missing.taro", 1, true), tostring(err))
+	local function run(source)
+		local compiled = taro.compile(source, "case.taro", options)
+		local f = loadstring(compiled)
+		assert(f, compiled)
+		return f()
+	end
+	-- A template can name a macro that only the macro's own file imports (#41).
+	assert(run("(import-macros :./outer) (outer 1)") == 101)
+	assert(run("(import-macros :./outer) (local inner (fn [x] x)) (+ (outer 1) (inner 1))") == 102)
+	-- A name made with sym means what it means where the macro is called.
+	assert(run("(import-macros :./outer) (macro inner [x] x) (named)") == 1)
+	-- Macros defined with (macros ...) share helper functions and can be imported.
+	assert(run("(import-macros :./shared) (+ (inc 1) (dec 10))") == 11)
 end
+-- Macro conveniences (#41)
+check("(macros {:double (fn [x] `(* 2 ,x)) :triple (fn [x] `(* 3 ,x))}) (+ (double 1) (triple 1))", 5)
+check("(macros (let [t {}] (set t.one (fn [] 1)) t)) (one)", 1)
+check("(macros {}) 1", 1)
+check("(macros {:m (fn [] 1)}) (macro n [] `(m)) (n)", 1)
+check("(macro m [x] `(+ ,x 1)) (macrodebug (m 2))", "(+ 2 1)")
+check("(macro m [x] `(do ,x ,x)) (macro n [] `(m 1)) (macrodebug (n))", "(do 1 1)")
+check([[(macrodebug #(.. $1 "a\n\"b\\"))]], [[(fn [$1] (.. $1 "a\n\"b\\"))]])
+check([[(macrodebug [:k {:a "\1"}])]], "[:k {:a \"\\001\"}]")
+check("(macrodebug (f x))", "(f x)")
+check("(macro m [x] (view x)) (m (a [b] {:c 1.5}))", "(a [b] {:c 1.5})")
+check("(macro m [] (view [1 :s true {:k [2]} {}])) (m)", '[1 "s" true {:k [2]} {}]')
+check('(macro m [] (view {"two words" 1 :b false})) (m)', '{:b false "two words" 1}')
+check("(macro m [] (let [t {}] (set t.self t) (view t))) (m)", "{:self #<cycle>}")
+check("(macro m [] (view print)) (m)", "#<function>")
+check("(macro m [x] (macroexpand x)) (macro two [] 2) (m (two))", 2)
+check("(macro m [x] (view (macroexpand x))) (macro two [] 2) (m [(two) (f (two))])", "[2 (f 2)]")
+check("(macro m [x] (view (macroexpand x))) (m 5)", "5")
+check("(macro m [x] (if (table? x) :t :f)) (.. (m [1]) (m {}) (m (l)) (m s) (m 1))", "ttfff")
+check("(macro m [x] (if (sequence? x) :t :f)) (.. (m [1]) (m {}) (m (l)))", "tff")
+check("(macro m [] (if (and (table? {}) (not (table? 1))) :t :f)) (m)", "t")
+check("(macro m [x] (if (varg? x) :t :f)) (fn f [...] (.. (m ...) (m x) (m []))) (f)", "tff")
+check("(macro m [x] (let [parts (multi-sym? x)] (if parts (table.concat parts \",\") :no))) (.. (m a.b.c) (m o:m) (m a) (m :k.x) (m ..) (m ?.) (m a.) (m 1))", "a,b,co,mnononononono")
+rejects("(macros)", "macros expects a table of macro functions, such as (macros {:name (fn [x] ...)})")
+rejects("(macros {:a 1})", "macro a is number, not a function")
+rejects("(macros [(fn [] 1)])", "macros expects string keys, got number")
+rejects("(macros 5)", "macros expects a table of macro functions, got number")
+rejects("(macros {:if (fn [] 1)})", "cannot define a macro named if; it is a reserved form")
+rejects("(macros {:a-b! (fn [] 1) :bad.name (fn [] 1)})", "expected a macro name")
+rejects("(macro m [] 1) (macros {:m (fn [] 2)})", "macro m is already defined")
+rejects('(macros (error "nope"))', "macros failed: nope")
+rejects("(do (macros {}))", "macros must be at the top level of a file")
+rejects("(macro m [] (macroexpand 1)) (macros {:x (macroexpand 1)})", "macroexpand is only available while a macro call is expanded")
+rejects("(macrodebug)", "macrodebug expects one form")
+rejects("(macrodebug a b)", "macrodebug expects one form")
+rejects("(local macros 1)", "cannot bind reserved form macros")
+rejects("(local macrodebug 1)", "cannot bind reserved form macrodebug")
 -- Loop control
 check("(var n 0) (while true (set n (+ n 1)) (when (= n 3) (break))) n", 3)
 check("(var n 0) (for [i 1 10] (when (= (% i 2) 0) (continue)) (set n (+ n i))) n", 25)
