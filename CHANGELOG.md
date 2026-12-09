@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0 (2026-12-09)
+
+
+### Features
+
+* publish versioned binaries with release-please ([#85](https://github.com/joshrotenberg/taro/issues/85)) ([f5903bd](https://github.com/joshrotenberg/taro/commit/f5903bd0c21606a9eae46b173cb1534cf27e3ee6))
+
 ## 0.1.0 detailed notes
 
 Written by hand before release-please generated this file; they cover everything up to the first release.
