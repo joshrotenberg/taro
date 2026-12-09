@@ -324,7 +324,18 @@ class CodegenTests(unittest.TestCase):
         self.assertIn(f"{main}:4:", result.stderr)
 
     def test_examples(self):
-        for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
+        life = "........\n..#.....\n...#....\n.###....\n" + "........\n" * 4
+        rpn = (
+            "3 4 + 2 *      = 14\n"
+            "2 dup * dup *  = 16\n"
+            "1 2 3          ! expected one result, got 3\n"
+            "5 +            ! stack underflow\n"
+            "2 x            ! unknown token x\n"
+        )
+        json = ('{"name":"Taro","nested":{"empty":[],"n":-3},"note":"says \\"hi\\"\\n\\ttab",'
+                '"stable":false,"tags":["lisp","luau"],"version":0.1}\n')
+        for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n"),
+                               ("life", life), ("rpn", rpn), ("json", json)]:
             with self.subTest(example=name):
                 target = self.compile((ROOT / "examples" / f"{name}.taro").read_text())
                 run("luau-analyze", target)

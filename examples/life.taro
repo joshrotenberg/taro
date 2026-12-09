@@ -1,0 +1,50 @@
+; Conway's Game of Life on a small torus, with typed native functions.
+(native)
+(type-alias Grid [[boolean]])
+
+(local size 8)
+
+(fn make-grid [] -> Grid
+  (local grid: Grid [])
+  (for [y 1 size]
+    (local row: [boolean] [])
+    (for [x 1 size]
+      (table.insert row false))
+    (table.insert grid row))
+  grid)
+
+(fn neighbours [grid: Grid x: number y: number] -> number
+  (var n 0)
+  (for [dy -1 1]
+    (for [dx -1 1]
+      (when (and (= dx 0) (= dy 0))
+        (continue))
+      (local row (. grid (+ (% (+ y dy -1) size) 1)))
+      (when (. row (+ (% (+ x dx -1) size) 1))
+        (set n (+ n 1)))))
+  n)
+
+(fn step [grid: Grid] -> Grid
+  (local next (make-grid))
+  (for [y 1 size]
+    (for [x 1 size]
+      (local n (neighbours grid x y))
+      (set (. next y x) (or (= n 3) (and (= n 2) (. grid y x))))))
+  next)
+
+(fn show [grid: Grid] -> string
+  (local lines: [string] [])
+  (each [_ row (ipairs grid)]
+    (local cells: [string] [])
+    (each [_ alive (ipairs row)]
+      (table.insert cells (if alive "#" ".")))
+    (table.insert lines (table.concat cells)))
+  (table.concat lines "\n"))
+
+; A glider returns to its shape, moved one cell diagonally, every four generations.
+(var grid (make-grid))
+(each [_ [x y] (ipairs [[2 1] [3 2] [1 3] [2 3] [3 3]])]
+  (set (. grid y x) true))
+(for [_ 1 4]
+  (set grid (step grid)))
+(print (show grid))

@@ -93,6 +93,21 @@ Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `w
 | `(local geo (require :./geo))` | `local geo = require("./geo")` |
 | ``(macro unless [c ...] `(when (not ,c) ,@...))`` | Expanded at compile time |
 
+## Examples
+
+| File | Shows |
+| --- | --- |
+| [`triangular.taro`](examples/triangular.taro) | Type aliases, `@native`, `let`, `->` |
+| [`words.taro`](examples/words.taro) | Module tables, `each` over iterators, `set` on fields |
+| [`rpn.taro`](examples/rpn.taro) | A calculator: macros, multiple values, nested `case`, `pcall` results |
+| [`json.taro`](examples/json.taro) | A JSON encoder: recursion, string escapes, sorting |
+| [`life.taro`](examples/life.taro) | Game of Life: `(native)`, nested arrays, `continue`, destructuring in `each` |
+| [`inventory/`](examples/inventory) | Two modules, `require`, `export-type` |
+
+Each runs with `taro run`. The test suite type-checks them in strict mode and checks their output.
+
+See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel.
+
 ## Roadmap
 
 Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
