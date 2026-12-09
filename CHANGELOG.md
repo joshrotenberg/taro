@@ -10,6 +10,7 @@
 - `check` analyzes in a temporary `.taro-check` directory instead of beside the source file.
 - `require` calls compile without surrounding parentheses, so `luau-analyze` sees exported types.
 - `case` and `match` test shared leading patterns, such as `type(x) == "table"`, once for consecutive clauses, and bind only the pattern names a clause body uses. Strict `luau-analyze` now accepts `case` on tagged unions, and the `match` benchmark runs about 1.2x faster. ([#30](https://github.com/joshrotenberg/taro/issues/30), [#32](https://github.com/joshrotenberg/taro/issues/32))
+- `(. t :k)` with a key that is a Luau identifier compiles to `t.k` instead of `t["k"]`.
 - Table literals write string keys that are Luau identifiers as `name = v` instead of `["name"] = v`, so Luau builds the table from a template. ([#31](https://github.com/joshrotenberg/taro/issues/31))
 - `icollect`, `collect`, `fcollect`, `accumulate`, `faccumulate`, `doto`, `values`, `case`, `match`, `break`, `continue`, `export-type`, `macro`, `import-macros`, `quote`, `quasiquote`, `unquote` and `unquote-splicing` are reserved forms and can no longer be used as local names.
 
@@ -28,6 +29,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 
 ### Added
 
+- `(?. t k1 k2)` nil-safe lookup. Each level is tested against `nil`, so `luau-analyze` narrows it. ([#35](https://github.com/joshrotenberg/taro/issues/35))
 - `->>`, `-?>`, `-?>>` and `doto`. `-?>` saves and tests each step, so `luau-analyze` narrows it to a non-nil type. ([#34](https://github.com/joshrotenberg/taro/issues/34))
 - `icollect`, `collect`, `fcollect`, `accumulate` and `faccumulate`, with `&into` and `&until`. They compile to loops with no function calls. ([#33](https://github.com/joshrotenberg/taro/issues/33))
 - Command line: `-o file.luau` writes the compiled module, `run file.taro args...` compiles and runs a program and its `.taro` modules in Lune, `repl` starts an interactive session, and `--version` prints the version. The compiler option `repl` keeps top-level names and macros between entries. ([#11](https://github.com/joshrotenberg/taro/issues/11))

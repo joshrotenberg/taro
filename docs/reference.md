@@ -59,7 +59,8 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(break)`, `(continue)` | Leave the loop, or skip to its next iteration |
 | `(for [i 1 10 &until (> i n)] ...)`, `(each [k v t &until done] ...)` | Stop the loop before the body when the condition is truthy |
 | `[10 20]`, `{:name "Taro"}` | One-based arrays and tables, with `:name` denoting the string `"name"`. A string key that is a Luau identifier compiles to `{name = "Taro"}`, others to `{["full name"] = "Taro"}` |
-| `(. data :items 1)`, `data.items` | Index a table. Each extra key indexes the previous result |
+| `(. data :items 1)`, `data.items` | Index a table. Each extra key indexes the previous result. An identifier key compiles to a field: `data.items[1]` |
+| `(?. data :items 1)` | Like `.`, but gives `nil` when the table or any value along the way is `nil`. Each level is tested against `nil`, so Luau narrows it |
 | `(table.concat xs ", ")` | Call a Luau function |
 | `(s:upper)`, `(: s :upper)` | Method call |
 | `(fn M.add [a b] ...)`, `(fn M:get [] self.n)` | Define a table field or method (`self` is implicit) |

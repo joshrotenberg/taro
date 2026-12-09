@@ -202,19 +202,23 @@ class CodegenTests(unittest.TestCase):
         self.assertIn("string", result.stdout + result.stderr)
 
     def test_threading(self):
-        # Each -?> step is narrowed to a non-nil value, so strict analysis accepts it (#34).
+        # Each -?> and ?. step is narrowed to a non-nil value, so strict analysis accepts it (#34, #35).
         target = self.compile("""
             (type-alias Inner {:b number})
             (type-alias Outer {:a (| Inner nil)})
             (fn find [x: (| Outer nil)] -> number?
               (-?> x (. :a) (. :b)))
+            (fn find2 [x: (| Outer nil)] -> number?
+              (?. x :a :b))
             (fn label [n: number] -> string
               (->> n (string.format "%03d") (.. "#")))
             (local log: [string] (doto [] (table.insert :x) (table.insert :y)))
-            (print (find {:a {:b 7}}) (find {:a nil}) (find nil) (label 7) (table.concat log ","))
+            (print (find {:a {:b 7}}) (find {:a nil}) (find nil) (label 7) (table.concat log ",")
+                   (find2 {:a {:b 8}}) (find2 nil))
         """)
         run("luau-analyze", target)
-        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["7", "nil", "nil", "#007", "x,y"])
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(),
+                         ["7", "nil", "nil", "#007", "x,y", "8", "nil"])
 
     def test_literals(self):
         target = self.compile(r"""
