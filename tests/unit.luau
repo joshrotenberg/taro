@@ -194,6 +194,30 @@ check("(fn f [...] (local t [(do (local n 1) n) ...]) (# t)) (f :a :b)", 3)
 noWrapper("(fn f [x] (if x (+ 1 (do (print x) 2)) 0))")
 -- A case guard runs only after the clauses before it fail, so it keeps the wrapper.
 check("(case 2 (where a (do (local b 1) (> a b))) a _ 0)", 2)
+-- REPL sessions: top-level names become fields of __taro_repl and persist between entries
+do
+	local state: taro.Repl = { bindings = {}, macros = {} }
+	local fields = {}
+	local function entry(source, expected)
+		local code = taro.compile(source, "repl", { repl = state })
+		local chunk, err = loadstring("local __taro_repl = ...\n" .. code)
+		assert(chunk, err)
+		local value = chunk(fields)
+		assert(value == expected, ("%s: expected %s, got %s"):format(source, tostring(expected), tostring(value)))
+	end
+	entry("(var n 0)", nil)
+	entry("(fn inc [] (set n (+ n 1)) n) nil", nil)
+	assert(type(fields.inc) == "function")
+	entry("(inc) (inc)", 2)
+	entry("n", 2)
+	entry("(local (a [b c]) (values 1 [2 3])) (local {: d} {:d 4}) (+ a b c d)", 10)
+	entry("(local my-name: string :x) my-name", "x")
+	entry("(macro twice [e] `(do ,e ,e)) (twice (inc))", 4)
+	entry("(let [n 10] n)", 10)
+	entry("n", 4)
+	assert(taro.compile("(local a 1)", "repl", { repl = state }):find("__taro_repl.a = 1", 1, true))
+	assert(not taro.compile("(local a 1)"):find("__taro_repl", 1, true))
+end
 -- Methods and module functions
 check("(: \"taro\" :upper)", "TARO")
 check("(local s \"ab\") (s:rep 2)", "abab")

@@ -7,11 +7,15 @@ type Binding = { target: string, mutable: boolean }
 type Env = {[string]: Binding}
 -- `readModule` finds the file an `(import-macros :path)` names, relative to the importing file,
 -- and returns its source and filename.
+type Macro = (...any) -> ...any
+-- State carried between REPL entries. Top-level names compile to fields of `__taro_repl`, a
+-- table the host provides, so later entries and earlier functions share them.
+export type Repl = { bindings: {[string]: Binding}, macros: {[string]: Macro} }
 export type Options = {
 	native: boolean?,
 	readModule: ((path: string, from: string) -> (string, string))?,
+	repl: Repl?,
 }
-type Macro = (...any) -> ...any
 -- Where a statement's value goes: false discards it, true returns it, and a string names the
 -- local to assign it to, for a statement form hoisted out of an expression.
 type Tail = boolean | string
@@ -215,8 +219,16 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	if not session then
 		state.importing[path] = true
 	end
+	local repl = options and options.repl
 	-- Macros visible in this file: defined here or imported.
-	local macros: {[string]: Macro} = {}
+	local macros: {[string]: Macro} = if repl then repl.macros else {}
+	-- The file's top-level scope.
+	local top: Env = { ["..."] = varargs }
+	if repl then
+		for name, binding in repl.bindings do
+			top[name] = binding
+		end
+	end
 	local emit: (Node, Env) -> string
 	local statement: (Node, Env, Tail) -> string
 
@@ -302,8 +314,16 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				return ("%02x"):format(string.byte(ch))
 			end)
 		end
+		if repl and env == top then
+			target = "__taro_repl." .. target
+		end
 		env[name] = { target = target, mutable = mutable }
 		return target
+	end
+
+	-- Whether `target` is a REPL field rather than a local name.
+	local function isField(target: string): boolean
+		return target:sub(1, 12) == "__taro_repl."
 	end
 
 	local function symbol(node: Node, env: Env): string
@@ -432,7 +452,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				fail(pattern, "duplicate binding " .. pattern.value)
 			end
 			seen[target] = true
-			table.insert(lines, "local " .. target .. annotation .. " = " .. value)
+			table.insert(lines, if isField(target) then target .. " = " .. value else "local " .. target .. annotation .. " = " .. value)
 			return
 		elseif pattern.kind ~= "vector" and pattern.kind ~= "map" then
 			fail(pattern, "expected a binding name or a destructuring pattern")
@@ -735,6 +755,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			fail(list, "expected names and a value to bind")
 		end
 		local names: {string}, prelude: {string}, seen: {[string]: boolean} = {}, {}, {}
+		local fields: {string} = {}
 		local i = 1
 		while i <= #list.items do
 			local entry, annotation, nextIndex = bindingEntry(list.items, i)
@@ -750,11 +771,17 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					fail(entry, "duplicate binding " .. entry.value)
 				end
 				seen[target] = true
+				if isField(target) then
+					local local_ = temporary()
+					table.insert(fields, target .. " = " .. local_)
+					target = local_
+				end
 			end
 			table.insert(names, target .. annotation)
 			i = nextIndex
 		end
 		table.insert(lines, "local " .. table.concat(names, ", ") .. " = " .. value)
+		table.move(fields, 1, #fields, #lines + 1, lines)
 		table.move(prelude, 1, #prelude, #lines + 1, lines)
 	end
 
@@ -1317,7 +1344,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local owner, separator, field = id.value:match("^(.+)([.:])([^.:]+)$")
 		if not owner or not separator or not field then
 			local name = bind(id, env, false)
-			return fn(node, env, "local function " .. name, generics, true, false), name
+			local header = if isField(name) then "function " .. name else "local function " .. name
+			return fn(node, env, header, generics, true, false), name
 		end
 		local base = symbol(rename(id, owner), env)
 		local valid = isIdentifier(field)
@@ -1774,7 +1802,15 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 	end
 	local header = if native then "--!strict\n--!native\n" else "--!strict\n"
-	return header .. body(expanded, 1, { ["..."] = varargs }, true) .. "\n"
+	local code = body(expanded, 1, top, true)
+	if repl then
+		for name, binding in top do
+			if isField(binding.target) then
+				repl.bindings[name] = binding
+			end
+		end
+	end
+	return header .. code .. "\n"
 end
 
 -- Compile Taro source to a Luau module and a map from generated positions to source positions.

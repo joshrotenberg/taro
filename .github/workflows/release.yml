@@ -1,0 +1,57 @@
+name: release
+
+# Pushing a tag such as v0.1.0 builds standalone taro executables and publishes them as
+# release assets named for Rokit: taro-<version>-<os>-<arch>.zip.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Luau and Lune from rokit.toml
+        run: |
+          version() { sed -n "s/^$1 = \".*@\(.*\)\"/\1/p" rokit.toml; }
+          LUAU=$(version luau)
+          LUNE=$(version lune)
+          mkdir -p "$HOME/bin"
+          curl -sSfL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU}/luau-ubuntu.zip"
+          curl -sSfL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE}/lune-${LUNE}-linux-x86_64.zip"
+          unzip -q luau.zip -d "$HOME/bin"
+          unzip -q lune.zip -d "$HOME/bin"
+          chmod +x "$HOME/bin"/*
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: Check the tag, version and changelog
+        run: |
+          VERSION=$(sed -n 's/^local version = "\(.*\)"$/\1/p' cli.luau)
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $VERSION in cli.luau"
+            exit 1
+          fi
+          awk -v v="$VERSION" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no '## $VERSION' section"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Test
+        run: ./scripts/test.sh
+      - name: Build executables
+        run: |
+          lune run scripts/bundle.luau dist/taro.luau
+          for target in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64 windows-x86_64; do
+            exe=taro
+            case "$target" in windows-*) exe=taro.exe ;; esac
+            mkdir -p "dist/$target"
+            lune build dist/taro.luau --target "$target" --output "dist/$target/$exe"
+            (cd "dist/$target" && zip -q "../taro-$VERSION-$target.zip" "$exe")
+          done
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Taro $VERSION" --notes-file notes.md

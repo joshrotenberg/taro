@@ -1,0 +1,38 @@
+; A reverse Polish notation calculator: macros, multiple values, case and pcall.
+(type-alias Stack [number])
+
+(macro push! [stack value] `(table.insert ,stack ,value))
+
+; Pop two operands in order, failing with a message on underflow.
+(fn pop2 [stack: Stack] -> (values number number)
+  (when (< (# stack) 2)
+    (error "stack underflow" 0))
+  (local b (table.remove stack))
+  (local a (table.remove stack))
+  (values (:: a number) (:: b number)))
+
+(fn evaluate [source: string] -> number
+  (local stack: Stack [])
+  (each [token (source:gmatch "%S+")]
+    (case token
+      (or "+" "-" "*" "/" "^")
+      (let [(a b) (pop2 stack)]
+        (push! stack (case token
+                       "+" (+ a b)
+                       "-" (- a b)
+                       "*" (* a b)
+                       "/" (/ a b)
+                       _ (^ a b))))
+      "dup" (let [top (. stack (# stack))]
+              (push! stack top))
+      _ (case (tonumber token)
+          n (push! stack n)
+          nil (error (.. "unknown token " token) 0))))
+  (when (~= (# stack) 1)
+    (error (string.format "expected one result, got %d" (# stack)) 0))
+  (. stack 1))
+
+(each [_ source (ipairs ["3 4 + 2 *" "2 dup * dup *" "1 2 3" "5 +" "2 x"])]
+  (case (pcall evaluate source)
+    (true value) (print (string.format "%-14s = %g" source value))
+    (_ message) (print (string.format "%-14s ! %s" source (tostring message)))))

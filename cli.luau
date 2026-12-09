@@ -1,13 +1,22 @@
 local fs = require("@lune/fs")
+local luau = require("@lune/luau")
 local process = require("@lune/process")
 local stdio = require("@lune/stdio")
 local taro = require("./src/taro")
 
+-- The release workflow checks that a v* tag matches this.
+local version = "0.1.0"
+
 local usage = [[
 Usage:
-  lune run cli.luau [--native] <file.taro>             Print the compiled Luau module
-  lune run cli.luau build [--native] <src> -o <out>    Compile a file, or every .taro file under a directory
-  lune run cli.luau check [--native] <file-or-dir>     Type-check with luau-analyze, reporting .taro positions
+  taro [--native] <file.taro> [-o <out.luau>]   Compile a file to stdout, or to <out.luau>
+  taro run [--native] <file.taro> [args...]     Compile and run a file in Lune
+  taro repl [--native]                          Start an interactive session
+  taro build [--native] <src> -o <out>          Compile a file, or every .taro file under a directory
+  taro check [--native] <file-or-dir>           Type-check with luau-analyze, reporting .taro positions
+  taro --version                                Print the version
+
+From a checkout, `lune run cli.luau` takes the same arguments.
 ]]
 
 local function exitWith(message: string, code: number): never
@@ -18,31 +27,39 @@ end
 -- Arguments
 local args = table.clone(process.args)
 local command = "print"
-if args[1] == "build" or args[1] == "check" then
+if args[1] == "build" or args[1] == "check" or args[1] == "run" or args[1] == "repl" then
 	command = table.remove(args, 1) :: string
 end
 local native = false
 local output: string? = nil
 local given: string? = nil
+-- Arguments after the file of `run` go to the program.
+local programArgs: {string} = {}
 local i = 1
 while i <= #args do
 	local arg = args[i]
-	if arg == "--help" then
+	if command == "run" and given then
+		programArgs = table.move(args, i, #args, 1, {})
+		break
+	elseif arg == "--help" or arg == "-h" then
 		stdio.write(usage)
+		process.exit(0)
+	elseif arg == "--version" then
+		stdio.write("taro " .. version .. "\n")
 		process.exit(0)
 	elseif arg == "--native" then
 		native = true
-	elseif arg == "-o" and command == "build" and args[i + 1] and not output then
+	elseif arg == "-o" and (command == "build" or command == "print") and args[i + 1] and not output then
 		output = args[i + 1]
 		i += 1
-	elseif arg:sub(1, 1) == "-" or given then
+	elseif arg:sub(1, 1) == "-" or given or command == "repl" then
 		exitWith(usage, 2)
 	else
 		given = arg
 	end
 	i += 1
 end
-if not given or (command == "build") ~= (output ~= nil) then
+if (command ~= "repl" and not given) or (command == "build" and not output) then
 	exitWith(usage, 2)
 end
 
@@ -103,6 +120,28 @@ local function walk(root: string, skip: string?): {string}
 	return found
 end
 
+-- The module file a relative require names, as Luau resolves it, or nil. In an init
+-- module, "./" names siblings of its directory and "@self/" names its own directory.
+local function resolve(from: string, required: string): string?
+	local directory = parent(from)
+	local init = from:match("[^/]+$"):match("^init%.") ~= nil
+	if required:sub(1, 6) == "@self/" then
+		if not init then
+			return nil
+		end
+		required = "./" .. required:sub(7)
+	elseif init then
+		directory = parent(directory)
+	end
+	local base = normalize(join(directory, required))
+	for _, suffix in { ".taro", ".luau", ".lua", "/init.taro", "/init.luau", "/init.lua" } do
+		if fs.isFile(base .. suffix) then
+			return base .. suffix
+		end
+	end
+	return nil
+end
+
 -- The source and path of the .taro file an import-macros path names, relative to `from`.
 local function readModule(required: string, from: string): (string, string)
 	if not required:match("^%.%.?/") then
@@ -137,13 +176,138 @@ local function attempt<T...>(f: () -> T..., cleanup: (() -> ())?): T...
 	return table.unpack(result, 2, result.n)
 end
 
+-- Rewrites `[string "path"]:line:` in a runtime error to the .taro position of that line.
+local function locateError(message: string, maps: {[string]: any}): string
+	return (message:gsub('%[string "(.-)"%]:(%d+):', function(name: string, row: string)
+		local map = maps[name]
+		local line, column
+		if map then
+			line, column = taro.locate(map, tonumber(row) :: number, 1)
+		end
+		if line then
+			return ("%s:%d:%d:"):format(name, line, column :: number)
+		end
+		return name .. ":" .. row .. ":"
+	end))
+end
+
+-- A `require` for code loaded from `from`. Relative requires load .taro modules, compiled
+-- on first use, and .luau modules; other paths, such as @lune/fs, use Lune's require.
+local loaded: {[string]: any} = {}
+local loading: {[string]: boolean} = {}
+local maps: {[string]: any} = {}
+local loadFile: (string) -> (...any) -> ...any
+local function requireFrom(from: string): (string) -> any
+	return function(required: string): any
+		if not (required:match("^%.%.?/") or required:match("^@self/")) then
+			return require(required)
+		end
+		local path = resolve(from, required)
+		if not path then
+			error(("%s: cannot find module %s"):format(from, required), 2)
+		end
+		assert(path)
+		if loaded[path] == nil then
+			if loading[path] then
+				error(("%s: require cycle through %s"):format(from, path), 2)
+			end
+			loading[path] = true
+			local result = loadFile(path)()
+			loading[path] = nil
+			loaded[path] = if result == nil then true else result
+		end
+		return loaded[path]
+	end
+end
+loadFile = function(path: string): (...any) -> ...any
+	local code: string
+	if path:match("%.taro$") then
+		local map
+		code, map = compile(path)
+		maps[path] = map
+	else
+		code = fs.readFile(path)
+	end
+	return luau.load(code, { debugName = path, environment = { require = requireFrom(path) } })
+end
+
+-- Whether a compile error only says that the input stopped early.
+local function incomplete(message: string): boolean
+	return message:find(": unclosed ", 1, true) ~= nil or message:find(": unterminated string", 1, true) ~= nil
+		or message:find(": expected a form after ", 1, true) ~= nil
+end
+
+if command == "repl" then
+	local state: taro.Repl = { bindings = {}, macros = {} }
+	local environment = { __taro_repl = {}, require = requireFrom("repl") }
+	stdio.write("Taro " .. version .. " (Ctrl-D to exit)\n")
+	local buffer = ""
+	while true do
+		stdio.write(if buffer == "" then "taro> " else "  ... ")
+		-- readLine keeps the newline, so it returns "" only at the end of input.
+		local line = stdio.readLine()
+		if line == "" then
+			stdio.write("\n")
+			break
+		end
+		buffer ..= line
+		if not buffer:find("%S") then
+			buffer = ""
+			continue
+		end
+		local compiled, code, map = pcall(taro.compileWithMap, buffer, "repl",
+			{ native = native, readModule = readModule, repl = state })
+		if not compiled and incomplete(tostring(code)) then
+			continue
+		end
+		buffer = ""
+		if not compiled then
+			stdio.ewrite(tostring(code) .. "\n")
+			continue
+		end
+		local results = table.pack(pcall(function()
+			return luau.load(code, { debugName = "repl", environment = environment })()
+		end))
+		if not results[1] then
+			stdio.ewrite(locateError(tostring(results[2]), { repl = map }) .. "\n")
+		elseif results.n > 1 then
+			local shown: {string} = {}
+			for at = 2, results.n do
+				local value = results[at]
+				table.insert(shown, if type(value) == "string" then ("%q"):format(value) else stdio.format(value))
+			end
+			stdio.write(table.concat(shown, "\t") .. "\n")
+		end
+	end
+	process.exit(0)
+end
+
 local input = trim(given :: string)
 local isDirectory = fs.isDir(input)
 
 if command == "print" then
-	stdio.write((attempt(function()
+	local code = attempt(function()
 		return (compile(input))
-	end)))
+	end)
+	if output then
+		attempt(function()
+			fs.writeDir(parent(trim(output)))
+			fs.writeFile(trim(output), code)
+		end)
+	else
+		stdio.write(code)
+	end
+	process.exit(0)
+end
+
+if command == "run" then
+	local chunk = attempt(function()
+		return loadFile(input)
+	end)
+	local ran, err = pcall(chunk, table.unpack(programArgs))
+	if not ran then
+		exitWith(locateError(tostring(err), maps), 1)
+	end
 	process.exit(0)
 end
 
@@ -191,28 +355,6 @@ end
 -- into a hidden mirror, so that requires between .taro modules resolve. The mirror sits in
 -- the closest directory holding all of them, so .luaurc files there and above still apply.
 
-
--- The module file a relative require names, as Luau resolves it, or nil. In an init
--- module, "./" names siblings of its directory and "@self/" names its own directory.
-local function resolve(from: string, required: string): string?
-	local directory = parent(from)
-	local init = from:match("[^/]+$"):match("^init%.") ~= nil
-	if required:sub(1, 6) == "@self/" then
-		if not init then
-			return nil
-		end
-		required = "./" .. required:sub(7)
-	elseif init then
-		directory = parent(directory)
-	end
-	local base = normalize(join(directory, required))
-	for _, suffix in { ".taro", ".luau", ".lua", "/init.taro", "/init.luau", "/init.lua" } do
-		if fs.isFile(base .. suffix) then
-			return base .. suffix
-		end
-	end
-	return nil
-end
 
 local seeds: {string} = {}
 if isDirectory then

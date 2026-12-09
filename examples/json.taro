@@ -1,0 +1,38 @@
+; A small JSON encoder: recursion, string escapes and sorted keys.
+(local escapes {"\"" "\\\"" "\\" "\\\\" "\n" "\\n" "\r" "\\r" "\t" "\\t"})
+
+(fn quote-string [s: string] -> string
+  (.. "\"" (s:gsub "[%c\"\\]" (fn [ch: string] -> string
+                                 (or (. escapes ch) (string.format "\\u%04x" (string.byte ch)))))
+      "\""))
+
+; An array has keys 1..n and nothing else.
+(fn array? [t: {[any] any}] -> boolean
+  (var count 0)
+  (each [_ (pairs t)]
+    (set count (+ count 1)))
+  (= count (# t)))
+
+(fn encode [value: any] -> string
+  (local kind (type value))
+  (case kind
+    "nil" "null"
+    "boolean" (tostring value)
+    "number" (if (= value (math.floor value)) (string.format "%d" value) (tostring value))
+    "string" (quote-string value)
+    "table" (let [parts: [string] []]
+              (if (array? value)
+                  (do (each [_ item (ipairs value)]
+                        (table.insert parts (encode item)))
+                      (.. "[" (table.concat parts ",") "]"))
+                  (do (local keys: [string] [])
+                      (each [key (pairs value)]
+                        (table.insert keys (tostring key)))
+                      (table.sort keys)
+                      (each [_ key (ipairs keys)]
+                        (table.insert parts (.. (quote-string key) ":" (encode (. value key)))))
+                      (.. "{" (table.concat parts ",") "}"))))
+    _ (error (.. "cannot encode a " kind))))
+
+(print (encode {:name "Taro" :tags [:lisp :luau] :version 0.1 :stable false
+                :note "says \"hi\"\n\ttab" :nested {:empty [] :n -3}}))

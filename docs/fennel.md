@@ -1,0 +1,149 @@
+# Taro and Fennel
+
+Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau instead of Lua. This page compares Taro with [Fennel 1.6](https://fennel-lang.org/reference), form by form.
+
+| Status | Meaning |
+| --- | --- |
+| Same | Same syntax and behavior, as far as Luau allows |
+| Different | Available, with different syntax or behavior |
+| No | Not available |
+| Taro only | Not in Fennel |
+
+## Target and tooling
+
+| | Fennel | Taro |
+| --- | --- | --- |
+| Output | Lua 5.1 to 5.4 and LuaJIT | Luau, with `--!strict` |
+| Compiler written in | Fennel (self-hosted) | Luau |
+| Types | None | Luau type annotations, generics, aliases, checked by `luau-analyze` |
+| Runtime library | None | None |
+| Native code | No | `@native` and `(native)` |
+| Compile and run | `fennel file.fnl` | `taro run file.taro` |
+| REPL | Yes, with completion and `,` commands | `taro repl`, without completion or commands |
+| Error positions | Compile errors at source lines | Compile errors and `check` diagnostics at source line and column; runtime errors from `taro run` at source lines |
+| Multi-file builds | Per file, `--require-as-include` | `taro build src -o out` |
+| Macros at compile time | Sandboxed compiler environment | `loadstring` in the host, with a fixed set of helpers |
+
+## Syntax
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| `;` comments | Same | |
+| `(comment ...)` | No | |
+| `:keyword` strings | Same | |
+| `[1 2]` tables, `{:k v}` | Same | |
+| `{: x : y}` shorthand in table literals | No | Only in patterns |
+| Hexadecimal and `_` in numbers | Same | Also `0b1010` binary |
+| String escapes | Same | Luau escapes: `\u{...}`, `\z`, `\xNN`, `\ddd` |
+| `a.b.c` symbol indexing | Same | |
+| `obj:method` symbol calls, `(obj:m)` | Same | |
+| `#(+ $1 1)` hash functions | No | |
+| `` ` `` `,` `,@` `'` | Same | Only inside a macro body |
+| Docstrings and metadata on `fn` | No | A leading string is evaluated and discarded |
+| `?name` nilable binding names | No | `?name` is a pattern that allows nil in `case` and `match` |
+
+## Functions
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| `(fn name [params] ...)` | Same | Parameters and results take types: `[x: number] -> number` |
+| `(fn [params] ...)` | Same | |
+| `(fn t.name [] ...)`, `(fn t:name [] ...)` | Same | |
+| `(lambda [x] ...)`, `λ` | No | Use type annotations for nil checks at analysis time |
+| `(partial f a)` | No | |
+| `...` varargs | Same | Typed as `...: T`; a compile error where no `...` is in scope |
+| `(tail! (f))` | No | A call in tail position already returns all its results |
+| Generic functions | Taro only | `(fn id<T> [x: T] -> T x)` |
+
+## Binding
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| `(let [x 1] ...)` | Same | |
+| `(local x 1)`, `(var x 1)` | Same | Bindings take types: `(local x: number 1)` |
+| `(local (a b) (f))` | Same | |
+| Sequential destructuring, `&` rest, `&as` | Same | |
+| Table destructuring `{: x :key y}` | Same | |
+| `(set x v)`, `(set t.k v)`, `(set (. t k) v)` | Same | |
+| `(set (a b) (f))` | Same | |
+| `(tset t k v)` | No | `(set (. t k) v)` |
+| `(global name v)` | No | `(set _G.name v)` |
+| `(pick-values n ...)` | No | |
+| `(with-open [f (io.open ...)] ...)` | No | |
+
+## Pattern matching
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| `case` | Same | Compiles to an `if`/`elseif` chain |
+| `match` (pins existing locals) | Same | |
+| `(where pattern guard ...)` | Same | |
+| `(or p1 p2)` patterns | Same | At any depth |
+| `(= value)` pin | Taro only | |
+| Multiple-value patterns `(true v)` | Same | |
+| `case-try`, `match-try` | No | |
+
+## Flow control
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| `if` with `elseif` clauses | Same | |
+| `when`, `do`, `while` | Same | |
+| `(for [i 1 10 2] ...)` | Same | |
+| `(each [k v (pairs t)] ...)` | Same | A plain table uses Luau's generalized iteration |
+| `&until` in `for` and `each` | Same | |
+| `(break)`, `(continue)` | Taro only | Fennel needs `(lua "break")` |
+| Statement forms inside expressions | Same | Hoisted before the enclosing statement into a temporary. Taro keeps an immediately called function only for `case` guards |
+
+## Data
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| Arithmetic, comparison, `and`, `or`, `not`, `..` | Same | `//` floor division |
+| `not=` | No | `~=` |
+| `(length x)` | No | `(# x)` |
+| `lshift`, `rshift`, `band`, `bor`, `bxor`, `bnot` | No | `bit32` library |
+| `(. t k1 k2)` | Same | |
+| `(?. t k1 k2)` nil-safe lookup | No | |
+| `icollect`, `collect`, `fcollect` | No | |
+| `accumulate`, `faccumulate` | No | |
+| `(values a b)` | Same | |
+| `(: obj :method args)` | Same | |
+| `(:: value Type)` casts | Taro only | |
+
+## Threading and other macros
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| `->` | Same | |
+| `->>`, `-?>`, `-?>>` | No | |
+| `doto` | No | |
+| `include` | No | |
+| `(lua "code")` | No | |
+| `assert-repl` | No | |
+
+## Macros
+
+| Fennel | Status | Taro |
+| --- | --- | --- |
+| `(macro name [args] ...)` | Same | |
+| `(macros {:name (fn ...)})` | No | |
+| `(import-macros {: m} :module)` | Different | `(import-macros :./module)` imports every macro the module defines |
+| `name#` auto-gensym | Same | |
+| `gensym`, `sym`, `list`, `sym?`, `list?`, `assert-compile` | Same | Also `vector?` and `map?` |
+| `table?`, `sequence?`, `varg?`, `multi-sym?`, `in-scope?`, `macroexpand`, `view` | No | |
+| `macrodebug` | No | |
+| `eval-compiler` | No | |
+
+## Types
+
+Taro only. See [Types and native code](reference.md#types-and-native-code).
+
+| Taro | Luau |
+| --- | --- |
+| `(type-alias Point {:x number :y number})` | `type Point = {x: number, y: number}` |
+| `(export-type Pair [number])` | `export type Pair = {number}` |
+| `number?`, `[number]`, `{[string] number}` | `number?`, `{number}`, `{[string]: number}` |
+| `(-> [number] string)`, `(of Box number)` | `((number) -> string)`, `Box<number>` |
+| `(\| number string)`, `"circle"` | `(number \| string)`, singleton `"circle"` |
+| `(:: x number)` | `(x :: number)` |

@@ -43,14 +43,24 @@ return print(total)
 
 ## Quick start
 
-Install [Luau](https://github.com/luau-lang/luau) and [Lune](https://github.com/lune-org/lune). With [Rokit](https://github.com/rojo-rbx/rokit), `rokit install` installs the pinned versions from `rokit.toml`.
+Tagged releases publish a standalone `taro` executable for Linux, macOS and Windows. Install one with [Rokit](https://github.com/rojo-rbx/rokit):
 
 ```sh
-lune run cli.luau check examples/words.taro       # strict type check, errors at .taro positions
-lune run cli.luau examples/words.taro > words.luau
-luau --codegen words.luau
-# top = the (3)
+rokit add joshrotenberg/taro
 ```
+
+Or run from a checkout: install [Luau](https://github.com/luau-lang/luau) and [Lune](https://github.com/lune-org/lune) (`rokit install` installs the versions pinned in `rokit.toml`) and use `lune run cli.luau` in place of `taro`.
+
+```sh
+taro run examples/words.taro                  # compile and run in Lune
+# top = the (3)
+taro repl                                     # interactive session
+taro check examples/words.taro                # strict type check, errors at .taro positions
+taro examples/words.taro -o words.luau        # compile to a file
+luau --codegen words.luau
+```
+
+`run` compiles `.taro` modules on first `require`, and passes the arguments after the file to the program as `...`. `check` needs `luau-analyze` on the path.
 
 `check` runs `luau-analyze` on the compiled module and reports each diagnostic at its `.taro` line and column:
 
@@ -61,8 +71,8 @@ bad.taro:6:10: TypeError: Expected this to be 'number', but got 'string'
 For a project of several modules, `build` compiles every `.taro` file under a directory into a mirrored tree of `.luau` files, and `check` also accepts a directory:
 
 ```sh
-lune run cli.luau check examples/inventory
-lune run cli.luau build examples/inventory -o out
+taro check examples/inventory
+taro build examples/inventory -o out
 luau out/main.luau
 # stock = 35
 ```
@@ -83,9 +93,24 @@ Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `w
 | `(local geo (require :./geo))` | `local geo = require("./geo")` |
 | ``(macro unless [c ...] `(when (not ,c) ,@...))`` | Expanded at compile time |
 
+## Examples
+
+| File | Shows |
+| --- | --- |
+| [`triangular.taro`](examples/triangular.taro) | Type aliases, `@native`, `let`, `->` |
+| [`words.taro`](examples/words.taro) | Module tables, `each` over iterators, `set` on fields |
+| [`rpn.taro`](examples/rpn.taro) | A calculator: macros, multiple values, nested `case`, `pcall` results |
+| [`json.taro`](examples/json.taro) | A JSON encoder: recursion, string escapes, sorting |
+| [`life.taro`](examples/life.taro) | Game of Life: `(native)`, nested arrays, `continue`, destructuring in `each` |
+| [`inventory/`](examples/inventory) | Two modules, `require`, `export-type` |
+
+Each runs with `taro run`. The test suite type-checks them in strict mode and checks their output.
+
+See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel.
+
 ## Roadmap
 
-Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: CLI and binary releases ([#11](https://github.com/joshrotenberg/taro/issues/11)), editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
+Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
 
 ## Contributing
 

@@ -9,8 +9,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(*args, check=True):
-    return subprocess.run(args, cwd=ROOT, text=True, capture_output=True, check=check)
+def run(*args, check=True, input=None):
+    return subprocess.run(args, cwd=ROOT, text=True, capture_output=True, check=check, input=input)
 
 
 class CodegenTests(unittest.TestCase):
@@ -324,7 +324,18 @@ class CodegenTests(unittest.TestCase):
         self.assertIn(f"{main}:4:", result.stderr)
 
     def test_examples(self):
-        for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
+        life = "........\n..#.....\n...#....\n.###....\n" + "........\n" * 4
+        rpn = (
+            "3 4 + 2 *      = 14\n"
+            "2 dup * dup *  = 16\n"
+            "1 2 3          ! expected one result, got 3\n"
+            "5 +            ! stack underflow\n"
+            "2 x            ! unknown token x\n"
+        )
+        json = ('{"name":"Taro","nested":{"empty":[],"n":-3},"note":"says \\"hi\\"\\n\\ttab",'
+                '"stable":false,"tags":["lisp","luau"],"version":0.1}\n')
+        for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n"),
+                               ("life", life), ("rpn", rpn), ("json", json)]:
             with self.subTest(example=name):
                 target = self.compile((ROOT / "examples" / f"{name}.taro").read_text())
                 run("luau-analyze", target)
@@ -333,6 +344,71 @@ class CodegenTests(unittest.TestCase):
         run("lune", "run", "cli.luau", "check", "examples/inventory")
         run("lune", "run", "cli.luau", "build", "examples/inventory", "-o", out)
         self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "stock = 35\n")
+
+    def test_output_file(self):
+        out = self.directory / "nested" / "triangular.luau"
+        result = run("lune", "run", "cli.luau", "examples/triangular.taro", "-o", out)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(run("luau", out).stdout, "total = 21\n")
+
+    def test_run(self):
+        (self.directory / "lib.taro").write_text("(fn twice [x: number] (* x 2))\n{:twice twice}\n")
+        (self.directory / "util.luau").write_text("return { name = 'util' }\n")
+        main = self.directory / "main.taro"
+        main.write_text(
+            "(local lib (require :./lib))\n"
+            "(local util (require :./util))\n"
+            "(local fs (require :@lune/fs))\n"
+            "(print (lib.twice 21) util.name (fs.isFile :main.taro) ...)\n"
+        )
+        result = run("lune", "run", "cli.luau", "run", main, "a", "-b")
+        self.assertEqual(result.stdout.split(), ["42", "util", "false", "a", "-b"])
+
+        main.write_text('(print :before)\n\n(error "boom")\n')
+        result = run("lune", "run", "cli.luau", "run", main, check=False)
+        self.assertEqual((result.returncode, result.stdout), (1, "before\n"))
+        self.assertEqual(result.stderr, f"{main}:3:1: boom\n")
+
+        main.write_text("(local lib (require :./missing))\n")
+        result = run("lune", "run", "cli.luau", "run", main, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cannot find module ./missing", result.stderr)
+
+    def test_repl(self):
+        session = (
+            "(var n 0)\n"
+            "(fn inc []\n"
+            "  (set n (+ n 1))\n"
+            "  n)\n"
+            "(inc)\n"
+            "(inc)\n"
+            "n\n"
+            "(+ n :x)\n"
+            "(macro twice [e] `(do ,e ,e))\n"
+            "(twice (inc))\n"
+            "(values :a 1)\n"
+            "(oops))\n"
+            "(local (x y) (values 3 4)) (+ x y)\n"
+        )
+        result = run("lune", "run", "cli.luau", "repl", input=session)
+        output = result.stdout.replace("taro> ", "").replace("  ... ", "")
+        values = output.splitlines()[1:-1]
+        self.assertEqual(values, ["nil", "<function>", "1", "2", "2", "nil", "4", '"a"\t1', "7"])
+        self.assertEqual(result.stderr.splitlines(), [
+            "repl:1:1: attempt to perform arithmetic (add) on number and string",
+            "repl:1:7: unexpected )",
+        ])
+
+    def test_standalone_binary(self):
+        bundle = self.directory / "taro.luau"
+        binary = self.directory / "taro"
+        run("lune", "run", "scripts/bundle.luau", bundle)
+        run("lune", "build", bundle, "-o", binary)
+        version = run("lune", "run", "cli.luau", "--version").stdout
+        self.assertEqual(run(binary, "--version").stdout, version)
+        self.assertEqual(run(binary, "run", "examples/inventory/main.taro").stdout, "stock = 35\n")
+        self.assertIn("taro> 3\n", run(binary, "repl", input="(+ 1 2)\n").stdout)
+        run(binary, "check", "examples/inventory")
 
     def test_type_errors(self):
         for program in [
