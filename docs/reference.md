@@ -137,6 +137,34 @@ Evaluation order is kept:
 
 The one exception is a `case` or `match` guard containing a statement form, which compiles to an immediately called function that yields one value. `break` and `continue` inside an expression are still a compile error.
 
+## Comprehensions
+
+| Form | Result |
+| --- | --- |
+| `(icollect [_ v (ipairs xs)] (* v 2))` | An array of the body's values, skipping `nil` |
+| `(fcollect [i 1 10 2] (* i i))` | The same over a numeric range, as `for` takes it |
+| `(collect [k v (pairs t)] (values v k))`, `(collect [k v (pairs t)] v k)` | A table of key/value pairs, skipping pairs where either is `nil` |
+| `(accumulate [sum 0 _ v (ipairs xs)] (+ sum v))` | The accumulator after the body has replaced it on each step |
+| `(faccumulate [n 1 i 1 5] (* n i))` | The same over a numeric range |
+
+The binding vector is the one `each` or `for` takes, with `&until cond` to stop early. `icollect`, `fcollect` and `collect` take `&into table` to add to an existing table. Each form has one body form (`collect` may have two, the key and the value); wrap several in `do`. A `collect` body can be a statement form whose branches give both, such as `(when ok (values k v))`. `accumulate` takes one accumulator, which can be annotated: `(accumulate [sum: number 0 ...] ...)`.
+
+Each form compiles to a loop over temporaries, with no function calls, so Luau infers the result: `{number}` for an `icollect` of numbers, `{[string]: number}` for a `collect` of string keys and number values.
+
+```clojure
+(fn total [xs: [number]] -> number
+  (accumulate [sum 0 _ x (ipairs xs)] (+ sum x)))
+```
+```luau
+local function total(xs: {number}): number
+	local __taro_tmp1 = 0
+	for _, x in ipairs(xs) do
+		__taro_tmp1 = (__taro_tmp1 + x)
+	end
+	return __taro_tmp1
+end
+```
+
 ## Varargs
 
 A function whose last parameter is `...` receives any further arguments. Annotate them with `...: Type`.

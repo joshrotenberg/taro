@@ -105,8 +105,8 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `lshift`, `rshift`, `band`, `bor`, `bxor`, `bnot` | No | `bit32` library |
 | `(. t k1 k2)` | Same | |
 | `(?. t k1 k2)` nil-safe lookup | No | |
-| `icollect`, `collect`, `fcollect` | No | |
-| `accumulate`, `faccumulate` | No | |
+| `icollect`, `collect`, `fcollect` | Same | `&into` and `&until` supported. Compiled to loops over temporaries |
+| `accumulate`, `faccumulate` | Same | One accumulator only; Fennel also allows `(a b)` |
 | `(values a b)` | Same | |
 | `(: obj :method args)` | Same | |
 | `(:: value Type)` casts | Taro only | |

@@ -173,6 +173,34 @@ class CodegenTests(unittest.TestCase):
                          ["3", "6", "ok", "1", "err", "3", "5", "0",
                           "letter", "small", "other", "4", "0"])
 
+    def test_comprehensions(self):
+        # Luau infers the collected types, so strict analysis checks their uses (#33).
+        target = self.compile("""
+            (local scores: {[string] number} {:ann 3 :bo 7 :cy 5})
+            (fn passing [t: {[string] number}] -> {[string] number}
+              (collect [name score (pairs t)] (when (> score 4) (values name score))))
+            (fn squares [n: number] -> [number]
+              (fcollect [i 1 n] (* i i)))
+            (fn total [xs: [number]] -> number
+              (accumulate [sum 0 _ x (ipairs xs)] (+ sum x)))
+            (local names (icollect [name _ (pairs (passing scores))] name))
+            (table.sort names)
+            (local best: string (accumulate [best "" name score (pairs scores) &until (= best :bo)]
+                                  (if (> score (or (. scores best) 0)) name best)))
+            (print (table.concat names ",") (total (squares 3))
+                   (faccumulate [n 1 i 1 5] (* n i)) (# best))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["bo,cy", "14", "120", "2"])
+        wrong = self.compile("""
+            (local xs [1 2 3])
+            (local labels: [string] (icollect [_ x (ipairs xs)] (* x 2)))
+            labels
+        """)
+        result = run("luau-analyze", wrong, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("string", result.stdout + result.stderr)
+
     def test_literals(self):
         target = self.compile(r"""
             (local mask: number 0xff_ff)

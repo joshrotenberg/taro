@@ -34,12 +34,12 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . :: -> :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . :: -> :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
 local blockForms: {[string]: boolean} = {}
-for name in ("do let when while for each set case match"):gmatch("%S+") do
+for name in ("do let when while for each icollect collect fcollect accumulate faccumulate set case match"):gmatch("%S+") do
 	blockForms[name] = true
 end
 local isIdentifier = Types.identifier
@@ -407,9 +407,20 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return "__taro_tmp" .. temporaries
 	end
 
+	-- Whether a tail assigns several temporaries, "a, b", as a collect body does.
+	local function multiTail(tail: Tail): boolean
+		return type(tail) == "string" and tail:find(",", 1, true) ~= nil
+	end
+
+	-- The assignment of one value to a tail, with nil for any further temporaries.
+	local function assign(tail: string, value: string): string
+		local _, extra = tail:gsub(",", "")
+		return tail .. " = " .. value .. string.rep(", nil", extra)
+	end
+
 	-- The statement that delivers `value` as a tail: a return, or an assignment to a temporary.
 	local function deliver(tail: Tail, value: string): string
-		return if tail == true then "return " .. value elseif type(tail) == "string" then tail .. " = " .. value else ""
+		return if tail == true then "return " .. value elseif type(tail) == "string" then assign(tail, value) else ""
 	end
 
 	-- Whether evaluating `node`, compiled to `code`, later than written gives the same value:
@@ -881,7 +892,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			fail(node, "if expects a condition and a value")
 		end
 		-- One return keeps Luau's inferred result type a union such as number?.
-		if tail ~= false and simple(node) then
+		if tail ~= false and not multiTail(tail) and simple(node) then
 			return deliver(tail, ifExpression(node, env))
 		end
 		local function branch(opening: string, at: Node): string
@@ -1485,7 +1496,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 
 	-- A loop body: `prelude` binds destructured names, then `until` can stop the loop.
-	local function loopBody(node: Node, scope: Env, prelude: {string}, condition: Node?): string
+	-- `inner`, when given, compiles the body in place of the node's body forms.
+	local function loopBody(node: Node, scope: Env, prelude: {string}, condition: Node?, inner: ((Env) -> string)?): string
 		scope[loopKey] = inLoop
 		local lines = table.clone(prelude)
 		if condition then
@@ -1495,43 +1507,45 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			hoist = saved
 			table.insert(lines, "if " .. test .. " then\n\tbreak\nend")
 		end
-		return withPrelude(lines, body(node.items, 3, scope, false))
+		return withPrelude(lines, if inner then inner(scope) else body(node.items, 3, scope, false))
 	end
 
-	local function forStatement(node: Node, env: Env): string
-		local spec, condition = loopSpec(node, "for")
+	local function forStatement(node: Node, env: Env, inner: ((Env) -> string)?): string
+		local name = node.items[1].value
+		local spec, condition = loopSpec(node, name)
 		if not spec.items[1] then
-			fail(spec, "for expects [name start stop step?]")
+			fail(spec, name .. " expects [name start stop step?]")
 		end
 		local id, annotation, at = typedBinding(spec.items, 1)
 		local count = #spec.items - at + 1
 		if count ~= 2 and count ~= 3 then
-			fail(spec, "for expects [name start stop step?]")
+			fail(spec, name .. " expects [name start stop step?]")
 		end
 		local bounds = sequence(table.move(spec.items, at, #spec.items, 1, {}), env, function(item)
 			return emit(item, env)
 		end)
 		local scope = table.clone(env)
-		local name = bind(id, scope, false)
-		return block("for " .. name .. annotation .. " = " .. table.concat(bounds, ", ") .. " do",
-			loopBody(node, scope, {}, condition))
+		local target = bind(id, scope, false)
+		return block("for " .. target .. annotation .. " = " .. table.concat(bounds, ", ") .. " do",
+			loopBody(node, scope, {}, condition, inner))
 	end
 
-	local function eachStatement(node: Node, env: Env): string
-		local spec, condition = loopSpec(node, "each")
+	local function eachStatement(node: Node, env: Env, inner: ((Env) -> string)?): string
+		local name = node.items[1].value
+		local spec, condition = loopSpec(node, name)
 		local count = #spec.items
 		local entries: {{name: Node, annotation: string}} = {}
 		local i = 1
 		while i < count do
 			local id, annotation, nextIndex = bindingEntry(spec.items, i)
 			if nextIndex > count then
-				fail(spec, "each expects an iterator after its bindings")
+				fail(spec, name .. " expects an iterator after its bindings")
 			end
 			table.insert(entries, { name = id, annotation = annotation })
 			i = nextIndex
 		end
 		if #entries == 0 or i ~= count then
-			fail(spec, "each expects [name ... iterator]")
+			fail(spec, name .. " expects [name ... iterator]")
 		end
 		-- An unparenthesized call keeps every result, such as the three that pairs returns.
 		local iterator = rawExpression(spec.items[count], env)
@@ -1552,7 +1566,177 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			table.insert(names, target .. entry.annotation)
 		end
 		return block("for " .. table.concat(names, ", ") .. " in " .. iterator .. " do",
-			loopBody(node, scope, prelude, condition))
+			loopBody(node, scope, prelude, condition, inner))
+	end
+
+	-- A local or global name, which can be read twice instead of saved in a temporary.
+	local function plainName(text: string): boolean
+		return text:match("^[%a_][%w_]*$") ~= nil and not literals[text]
+	end
+
+	-- `code` without the source position markers before it.
+	local function unmarked(code: string): string
+		while code:sub(1, 1) == "\1" do
+			code = code:sub((code:find("\2", 1, true) :: number) + 1)
+		end
+		return code
+	end
+
+	-- icollect, collect, fcollect, accumulate and faccumulate: a loop that builds a value in
+	-- temporaries. Returns the statements and the expression for the result.
+	local function comprehension(node: Node, env: Env): (string, string)
+		local op = node.items[1].value
+		local numeric = op == "fcollect" or op == "faccumulate"
+		local spec = node.items[2]
+		if not spec or spec.kind ~= "vector" then
+			fail(node, op .. " expects a binding vector")
+		end
+		assert(spec)
+		local forms = #node.items - 2
+		if op == "collect" then
+			if forms ~= 1 and forms ~= 2 then
+				fail(node, "collect expects one body form giving a key and a value, or two forms; wrap several in do")
+			end
+		elseif forms ~= 1 then
+			fail(node, op .. " expects one body form; wrap several in do")
+		end
+		local lines: {string} = {}
+		local loopItems = table.clone(spec.items)
+		local scope = env
+		local result: string
+		local inner: (Env) -> string
+
+		-- Compile the body forms in `bodyEnv` to `count` values, returning the statements that
+		-- compute them and the values.
+		local function values(bodyEnv: Env, count: number): ({string}, string)
+			if count == 1 then
+				return capture(function()
+					return emit(node.items[3], bodyEnv)
+				end)
+			elseif forms == 2 then
+				return capture(function()
+					local parts = sequence({ node.items[3], node.items[4] }, bodyEnv, function(item)
+						return emit(item, bodyEnv)
+					end)
+					return table.concat(parts, ", ")
+				end)
+			end
+			local form = node.items[3]
+			if isForm(form, "values") or isCall(form) or deepSimple(form) then
+				return capture(function()
+					local code = multiValue(form, bodyEnv)
+					return if code == "" then "nil" else code
+				end)
+			end
+			-- A statement form, such as (when ok (values k v)), assigns both temporaries.
+			local key, item = temporary(), temporary()
+			local formEnv = table.clone(bodyEnv)
+			formEnv[loopKey] = nil -- as for any statement form in an expression
+			local prelude, code = capture(function()
+				return statement(form, formEnv, key .. ", " .. item)
+			end)
+			table.insert(prelude, 1, "local " .. key .. ", " .. item)
+			if code ~= "" then
+				table.insert(prelude, code)
+			end
+			return prelude, key .. ", " .. item
+		end
+
+		if op == "accumulate" or op == "faccumulate" then
+			if #loopItems < 4 then
+				fail(spec, op .. " expects [accumulator initial-value ...] before the loop bindings")
+			end
+			if loopItems[1].kind == "list" then
+				fail(loopItems[1], op .. " takes one accumulator; use a table to accumulate several values")
+			end
+			local id, annotation, initAt = typedBinding(loopItems, 1)
+			local init = loopItems[initAt]
+			if not init then
+				fail(spec, op .. " expects an initial value")
+			end
+			local initCode = emit(init, env)
+			-- The accumulator lives in a temporary, so its name cannot shadow an outer local in Luau.
+			scope = table.clone(env)
+			bind(id, scope, true) -- validates the name
+			local target = temporary()
+			scope[id.value] = { target = target, mutable = true }
+			table.insert(lines, "local " .. target .. annotation .. " = " .. initCode)
+			loopItems = table.move(loopItems, initAt + 1, #loopItems, 1, {})
+			result = target
+			inner = function(bodyEnv)
+				local prelude, value = values(bodyEnv, 1)
+				table.insert(prelude, target .. " = " .. value)
+				return table.concat(prelude, "\n")
+			end
+		else
+			-- &into puts the results in an existing table.
+			local into: Node? = nil
+			for i = #loopItems - 1, 1, -1 do
+				if token(loopItems[i], "&into") then
+					if into then
+						fail(loopItems[i], "expected only one &into")
+					end
+					into = loopItems[i + 1]
+					table.remove(loopItems, i)
+					table.remove(loopItems, i)
+				end
+			end
+			if token(loopItems[#loopItems], "&into") then
+				fail(loopItems[#loopItems], "&into expects a table")
+			end
+			local target = temporary()
+			result = target
+			table.insert(lines, "local " .. target .. " = " .. (if into then emit(into, env) else "{}"))
+			if op == "collect" then
+				inner = function(bodyEnv)
+					local prelude, value = values(bodyEnv, 2)
+					local names = unmarked(value):split(", ")
+					for i, name in names do
+						names[i] = unmarked(name)
+					end
+					local key, item = names[1], names[2]
+					if #names ~= 2 or not plainName(key) or not plainName(item) then
+						key = temporary()
+						item = temporary()
+						table.insert(prelude, "local " .. key .. ", " .. item .. " = " .. value)
+					end
+					table.insert(prelude, block("if " .. key .. " ~= nil and " .. item .. " ~= nil then",
+						target .. "[" .. key .. "] = " .. item))
+					return table.concat(prelude, "\n")
+				end
+			else
+				-- A counter is faster than table.insert; with &into the table may already hold items.
+				local counter = if into then nil else temporary()
+				if counter then
+					table.insert(lines, "local " .. counter .. " = 0")
+				end
+				inner = function(bodyEnv)
+					local prelude, value = values(bodyEnv, 1)
+					-- A name is read again directly; anything else is computed once into a local.
+					local item = unmarked(value)
+					if not plainName(item) then
+						item = temporary()
+						table.insert(prelude, "local " .. item .. " = " .. value)
+					end
+					local store = if counter then counter .. " += 1\n" .. target .. "[" .. counter .. "] = " .. item
+						else "table.insert(" .. target .. ", " .. item .. ")"
+					table.insert(prelude, block("if " .. item .. " ~= nil then", store))
+					return table.concat(prelude, "\n")
+				end
+			end
+		end
+
+		-- The loop's own hoisted statements, from its iterator or bounds, run after the setup.
+		local loopSpecNode = table.clone(spec)
+		loopSpecNode.items = loopItems
+		local loopNode = table.clone(node)
+		loopNode.items = { node.items[1], loopSpecNode }
+		local prelude, loop = capture(function()
+			return if numeric then forStatement(loopNode, scope, inner) else eachStatement(loopNode, scope, inner)
+		end)
+		table.move(prelude, 1, #prelude, #lines + 1, lines)
+		table.insert(lines, loop)
+		return table.concat(lines, "\n"), result
 	end
 
 	-- Declare (fn name ...), (fn t.name ...) or (fn t:name ...) in the current block.
@@ -1582,7 +1766,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if tail == true then
 				return code .. "\nreturn " .. value
 			elseif type(tail) == "string" and value ~= "nil" then
-				return code .. "\n" .. tail .. " = " .. value
+				return code .. "\n" .. assign(tail, value)
 			end
 			return code
 		end
@@ -1623,7 +1807,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if #node.items < 2 then
 				fail(node, "when expects a condition")
 			end
-			if tail ~= false and #node.items == 3 and deepSimple(node.items[3]) then
+			if tail ~= false and not multiTail(tail) and #node.items == 3 and deepSimple(node.items[3]) then
 				local condition = emit(node.items[2], env)
 				return deliver(tail, "(if " .. condition .. unhoisted(function()
 					return " then " .. emit(node.items[3], env) .. " else nil)"
@@ -1661,6 +1845,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return finish(forStatement(node, env), "nil")
 		elseif op == "each" then
 			return finish(eachStatement(node, env), "nil")
+		elseif op == "icollect" or op == "collect" or op == "fcollect" or op == "accumulate" or op == "faccumulate" then
+			local code, value = comprehension(node, env)
+			return finish(code, value)
 		elseif op == "case" or op == "match" then
 			return caseStatement(node, env, tail, op == "match")
 		elseif op == "set" then
@@ -1673,6 +1860,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		elseif tail == true then
 			-- A call in tail position returns all of its results.
 			return "return " .. (if isCall(node) then call(node, env) else emit(node, env))
+		elseif multiTail(tail) and (isForm(node, "values") or isCall(node)) then
+			local values = multiValue(node, env)
+			return if values == "" then assign(tail :: string, "nil") else (tail :: string) .. " = " .. values
 		elseif tail then
 			return deliver(tail, emit(node, env))
 		elseif isCall(node) then
