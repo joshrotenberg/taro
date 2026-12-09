@@ -21,6 +21,7 @@
 ### Fixed
 
 - A macro template that names a macro imported only into the macro's own file expands that macro instead of compiling to a call to an unknown global. ([#41](https://github.com/joshrotenberg/taro/issues/41))
+
 Bugs found by replaying fixes from Fennel's history against Taro:
 
 - A statement that starts with `(`, such as `((fn [] ...))` or `(: "x" :upper)`, no longer produces invalid Luau when it is the first statement of a file or block.
@@ -47,7 +48,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 - `icollect`, `collect`, `fcollect`, `accumulate` and `faccumulate`, with `&into` and `&until`. They compile to loops with no function calls. ([#33](https://github.com/joshrotenberg/taro/issues/33))
 - Command line: `-o file.luau` writes the compiled module, `run file.taro args...` compiles and runs a program and its `.taro` modules in Lune, `repl` starts an interactive session, and `--version` prints the version. The compiler option `repl` keeps top-level names and macros between entries. ([#11](https://github.com/joshrotenberg/taro/issues/11))
 - Standalone `taro` executables for Linux, macOS and Windows, built by `scripts/bundle.luau` and `lune build` and published by the release workflow for each `v*` tag, installable with `rokit add joshrotenberg/taro`. ([#11](https://github.com/joshrotenberg/taro/issues/11))
-- `tests/docs.luau` checks the examples in `docs/reference.md` and `README.md` against the compiler, and runs in CI. ([#14](https://github.com/joshrotenberg/taro/issues/14))
+- `tests/docs.luau` checks the examples in `docs/reference.md`, `docs/fennel.md` and `README.md` against the compiler, and runs in CI. ([#14](https://github.com/joshrotenberg/taro/issues/14))
 - Macros: `(macro name [params] body)`, quasiquote `` ` ``, unquote `,`, `,@`, quote `'`, auto-gensym `name#`, `gensym`, `sym`, `list`, `assert-compile`, and `(import-macros :./file)`. ([#5](https://github.com/joshrotenberg/taro/issues/5))
 - `(or ...)` alternatives in `case` and `match` patterns, at any depth. ([#17](https://github.com/joshrotenberg/taro/issues/17))
 - Modules: `lune run cli.luau build src -o out` compiles a directory tree, `check` accepts a directory and follows relative requires, `(export-type Name T)` emits `export type`, and type names can be qualified by a module local, such as `item.Item`. ([#10](https://github.com/joshrotenberg/taro/issues/10))

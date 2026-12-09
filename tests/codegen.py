@@ -369,24 +369,27 @@ class CodegenTests(unittest.TestCase):
         (project / "lib").mkdir()
         (project / "lib" / "scale.luau").write_text(
             '--!strict\nreturn { factor = 2 }\n')
-        # In an init module, "./" names siblings of its directory.
+        # In an init module, "./" names siblings of its directory and "@self/" files inside it.
         (project / "shapes" / "init.taro").write_text(
             '(export-type Square {:side number})\n'
             '(local scale (require :./lib/scale))\n'
+            '(local corners (require :@self/corners))\n'
             '(fn area [s: Square] -> number (* s.side s.side scale.factor))\n'
-            '{:area area}\n')
+            '{:area area :corners corners.square}\n')
+        (project / "shapes" / "corners.taro").write_text('{:square 4}\n')
         main = project / "main.taro"
         main.write_text(
             '(local shapes (require :./shapes))\n'
             '(local s: shapes.Square {:side 3})\n'
-            '(print (shapes.area s))\n')
+            '(print (.. (shapes.area s) "/" shapes.corners))\n')
 
         out = self.directory / "out"
         result = run("lune", "run", "cli.luau", "build", project, "-o", out)
-        self.assertEqual(result.stderr, f"compiled 2 .taro files to {out}\n")
+        self.assertEqual(result.stderr, f"compiled 3 .taro files to {out}\n")
         self.assertEqual(sorted(str(p.relative_to(out)) for p in out.rglob("*.luau")),
-                         ["lib/scale.luau", "main.luau", "shapes/init.luau"])
-        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "18\n")
+                         ["lib/scale.luau", "main.luau", "shapes/corners.luau", "shapes/init.luau"])
+        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "18/4\n")
+        self.assertEqual(run("lune", "run", "cli.luau", "run", main).stdout, "18/4\n")
 
         for target in [project, main]:
             with self.subTest(target=target.name):

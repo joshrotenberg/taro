@@ -72,6 +72,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `(set (a b) (f))` | Same | |
 | `(tset t k v)` | Same | Also `(set (. t k) v)` |
 | `(global name v)` | No | `(set _G.name v)` |
+| `(set-forcibly! x v)` | No | Only `var` names can be set |
 | `(pick-values n ...)` | No | |
 | `(with-open [f (io.open ...)] ...)` | No | |
 

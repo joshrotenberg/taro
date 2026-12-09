@@ -62,6 +62,7 @@ taro run examples/words.taro                  # compile and run in Lune
 taro repl                                     # interactive session
 taro check examples/words.taro                # strict type check, errors at .taro positions
 taro fmt examples                             # format every .taro file in place
+taro fmt --check examples                     # list files that need formatting
 taro examples/words.taro -o words.luau        # compile to a file
 luau --codegen words.luau
 ```
@@ -87,7 +88,7 @@ luau out/main.luau
 
 ## Language
 
-Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `when`, `do`, `while`, `for`, `each`, method calls, threading with `->`, destructuring, pattern matching with `case` and `match`, varargs, multiple values, modules and macros. See the [language reference](docs/reference.md) for every form and type.
+Taro covers a Fennel-inspired core: `fn` and hash functions `#(...)`, `let`, `local`, `var`, `set`, `if`, `when`, `do`, `while`, `for`, `each`, `break` and `continue`, comprehensions such as `icollect` and `accumulate`, method calls, threading with `->`, `->>` and `-?>`, nil-safe lookup with `?.`, destructuring, pattern matching with `case`, `match` and `case-try`, varargs, multiple values, modules and macros. See the [language reference](docs/reference.md) for every form and type.
 
 | Taro | Luau |
 | --- | --- |
