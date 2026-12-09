@@ -83,6 +83,23 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 
 The last expression of a file or function supplies its return value. Loops and `set` yield `nil`. Loop variables and parameters are immutable; bind a `var` inside the loop to change a copy. Loop bindings take type annotations, such as `(for [i: number 1 3] ...)`.
 
+## Destructuring
+
+`let`, `local`, `var`, function parameters and `each` accept patterns wherever they accept a name.
+
+| Pattern | Binds |
+| --- | --- |
+| `[a b]` | `a = t[1]`, `b = t[2]` |
+| `[a _ c]` | `_` skips a position |
+| `[a & rest]` | `rest = {table.unpack(t, 2)}` |
+| `[a b &as all]` | `all = t` |
+| `{:name n}`, `{"key" k}`, `{1 first}` | `n = t.name`, `k = t["key"]`, `first = t[1]` |
+| `{: name}` | `name = t.name` |
+| `{:x x &as p}` | `p = t` |
+| `{:pos [x y]}` | Patterns nest |
+
+Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern with a separate colon: `(fn len [{: x : y}: Point] ...)`. A pattern compiles to a temporary local followed by one `local` per name, so it adds no function calls.
+
 Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, is wrapped in a function call. Calls produce a single value. Numbers use decimal notation, including exponents. A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
 
-This covers a Fennel-inspired subset. User-defined macros, destructuring, varargs and multi-value returns are not implemented yet.
+This covers a Fennel-inspired subset. User-defined macros, varargs and multi-value returns are not implemented yet.

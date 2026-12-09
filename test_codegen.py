@@ -87,6 +87,22 @@ class CodegenTests(unittest.TestCase):
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["pos", "OK", "3", "72"])
 
+    def test_destructuring_types(self):
+        target = self.compile("""
+            (type-alias Point {:x number :y number})
+            (fn @native dist2 [{: x : y}: Point] -> number (+ (* x x) (* y y)))
+            (fn head [[first & rest]: [number]] -> number (+ first (# rest)))
+            (let [[a: number b] [3 4]
+                  {:x px &as p}: Point {:x 1 :y 2}]
+              (each [_ {: x : y}: Point (ipairs [p {:x 5 :y 6}])] (print x y))
+              (print (dist2 {:x a :y b}) (head [10 20 30]) px p.y))
+        """)
+        code = target.read_text()
+        self.assertNotIn("function()", code)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(),
+                         ["1", "2", "5", "6", "25", "12", "1", "2"])
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):

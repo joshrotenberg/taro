@@ -187,6 +187,126 @@ local function compile(source: string, filename: string?, options: Options?): st
 		return rename(name, name.value:sub(1, -2)), ": " .. Types.emit(items[index + 1], path), index + 2
 	end
 
+	-- Like typedBinding, but a vector or map pattern takes its type after a separate ':'.
+	local function bindingEntry(items: {Node}, index: number): (Node, string, number)
+		local node = items[index]
+		if node.kind ~= "vector" and node.kind ~= "map" then
+			return typedBinding(items, index)
+		end
+		if not token(items[index + 1], ":") then
+			return node, "", index + 1
+		end
+		if not items[index + 2] then
+			fail(items[index + 1], "expected a type after ':'")
+		end
+		return node, ": " .. Types.emit(items[index + 2], path), index + 3
+	end
+
+	local temporaries = 0
+	local function temporary(): string
+		temporaries += 1
+		return "__taro_tmp" .. temporaries
+	end
+
+	local destructureFields: (Node, string, Env, boolean, {string}, {[string]: boolean}) -> ()
+
+	-- Bind a name or pattern to the Luau expression `value`, appending declarations to `lines`.
+	local function destructure(pattern: Node, value: string, annotation: string, env: Env, mutable: boolean,
+		lines: {string}, seen: {[string]: boolean}, nested: boolean)
+		if pattern.kind == "symbol" then
+			if nested and pattern.value == "_" then
+				return
+			end
+			local target = bind(pattern, env, mutable)
+			if seen[target] then
+				fail(pattern, "duplicate binding " .. pattern.value)
+			end
+			seen[target] = true
+			table.insert(lines, "local " .. target .. annotation .. " = " .. value)
+			return
+		elseif pattern.kind ~= "vector" and pattern.kind ~= "map" then
+			fail(pattern, "expected a binding name or a destructuring pattern")
+		end
+		local source = temporary()
+		table.insert(lines, "local " .. source .. annotation .. " = " .. value)
+		destructureFields(pattern, source, env, mutable, lines, seen)
+	end
+
+	local function field(source: string, name: string): string
+		return source .. (if isIdentifier(name) then "." .. name else "[" .. quote(name) .. "]")
+	end
+
+	destructureFields = function(pattern: Node, source: string, env: Env, mutable: boolean,
+		lines: {string}, seen: {[string]: boolean})
+		local items = pattern.items
+		local entries: {{pattern: Node, annotation: string, value: string}} = {}
+		local i = 1
+		if pattern.kind == "vector" then
+			local position = 1
+			while i <= #items do
+				local item = items[i]
+				if token(item, "&as") then
+					local whole = items[i + 1]
+					if not whole or whole.kind ~= "symbol" or items[i + 2] then
+						fail(item, "&as expects one name at the end of a pattern")
+					end
+					table.insert(entries, { pattern = whole, annotation = "", value = source })
+					i += 2
+				elseif token(item, "&") then
+					if not items[i + 1] then
+						fail(item, "& expects a rest pattern")
+					end
+					local rest, annotation, nextIndex = bindingEntry(items, i + 1)
+					if items[nextIndex] and not token(items[nextIndex], "&as") then
+						fail(item, "& expects one rest pattern at the end")
+					end
+					local value = "{table.unpack(" .. source .. ", " .. position .. ")}"
+					table.insert(entries, { pattern = rest, annotation = annotation, value = value })
+					i = nextIndex
+				else
+					local child, annotation, nextIndex = bindingEntry(items, i)
+					table.insert(entries, { pattern = child, annotation = annotation, value = source .. "[" .. position .. "]" })
+					position += 1
+					i = nextIndex
+				end
+			end
+		else
+			-- Keys are compiled before any name in this pattern is bound.
+			while i <= #items do
+				local key = items[i]
+				if not items[i + 1] then
+					fail(key, "map pattern expects key/pattern pairs")
+				end
+				local child, annotation, nextIndex = bindingEntry(items, i + 1)
+				local value: string
+				if token(key, "&as") then
+					value = source
+				elseif token(key, ":") then
+					if child.kind ~= "symbol" then
+						fail(key, "':' shorthand expects a name")
+					end
+					value = field(source, child.value)
+				elseif key.kind == "symbol" and key.value:match("^:.") then
+					value = field(source, key.value:sub(2))
+				else
+					value = source .. "[" .. emit(key, env) .. "]"
+				end
+				table.insert(entries, { pattern = child, annotation = annotation, value = value })
+				i = nextIndex
+			end
+		end
+		for _, entry in entries do
+			destructure(entry.pattern, entry.value, entry.annotation, env, mutable, lines, seen, true)
+		end
+	end
+
+	local function withPrelude(prelude: {string}, code: string): string
+		if #prelude == 0 then
+			return code
+		end
+		return table.concat(prelude, "\n") .. (if code ~= "" then "\n" .. code else "")
+	end
+
 	local function declarationName(node: Node): (Node, string)
 		local base, parameters = node.value:match("^([^<>]+)<([^<>]*)>$")
 		if not base or not parameters then
@@ -224,15 +344,21 @@ local function compile(source: string, filename: string?, options: Options?): st
 		if method then
 			scope.self = { target = "self", mutable = false }
 		end
-		local names: {string}, seen: {[string]: boolean} = {}, {}
+		local names: {string}, seen: {[string]: boolean}, prelude: {string} = {}, {}, {}
 		local i = 1
 		while i <= #params.items do
-			local param, annotation, nextIndex = typedBinding(params.items, i)
-			local target = bind(param, scope, false)
-			if seen[target] or (method and target == "self") then
-				fail(param, "duplicate parameter " .. param.value)
+			local param, annotation, nextIndex = bindingEntry(params.items, i)
+			local target: string
+			if param.kind == "vector" or param.kind == "map" then
+				target = temporary()
+				destructureFields(param, target, scope, false, prelude, seen)
+			else
+				target = bind(param, scope, false)
+				if seen[target] or (method and target == "self") then
+					fail(param, "duplicate parameter " .. param.value)
+				end
+				seen[target] = true
 			end
-			seen[target] = true
 			table.insert(names, target .. annotation)
 			i = nextIndex
 		end
@@ -247,7 +373,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		end
 		local prefix = if native then "@native " else ""
 		return block(prefix .. header .. generics .. "(" .. table.concat(names, ", ") .. ")" .. resultType,
-			body(items, start, scope, true))
+			withPrelude(prelude, body(items, start, scope, true)))
 	end
 
 	local function operation(node: Node, env: Env, op: string): string
@@ -344,13 +470,12 @@ local function compile(source: string, filename: string?, options: Options?): st
 		local lines: {string} = {}
 		local i = 1
 		while i <= #bindings.items do
-			local id, annotation, valueAt = typedBinding(bindings.items, i)
+			local pattern, annotation, valueAt = bindingEntry(bindings.items, i)
 			if not bindings.items[valueAt] then
 				return fail(node, "let expects a value for each binding")
 			end
 			local value = emit(bindings.items[valueAt], scope)
-			local name = bind(id, scope, false)
-			table.insert(lines, "local " .. name .. annotation .. " = " .. value)
+			destructure(pattern, value, annotation, scope, false, lines, {}, false)
 			i = valueAt + 1
 		end
 		local rest = body(node.items, 3, scope, tail)
@@ -462,7 +587,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		local entries: {{name: Node, annotation: string}} = {}
 		local i = 1
 		while i < count do
-			local id, annotation, nextIndex = typedBinding(spec.items, i)
+			local id, annotation, nextIndex = bindingEntry(spec.items, i)
 			if nextIndex > count then
 				fail(spec, "each expects an iterator after its bindings")
 			end
@@ -475,17 +600,23 @@ local function compile(source: string, filename: string?, options: Options?): st
 		-- An unparenthesized call keeps every result, such as the three that pairs returns.
 		local iterator = rawExpression(spec.items[count], env)
 		local scope = table.clone(env)
-		local names: {string}, seen: {[string]: boolean} = {}, {}
+		local names: {string}, seen: {[string]: boolean}, prelude: {string} = {}, {}, {}
 		for _, entry in entries do
-			local target = bind(entry.name, scope, false)
-			if seen[target] then
-				fail(entry.name, "duplicate binding " .. entry.name.value)
+			local target: string
+			if entry.name.kind == "vector" or entry.name.kind == "map" then
+				target = temporary()
+				destructureFields(entry.name, target, scope, false, prelude, seen)
+			else
+				target = bind(entry.name, scope, false)
+				if seen[target] then
+					fail(entry.name, "duplicate binding " .. entry.name.value)
+				end
+				seen[target] = true
 			end
-			seen[target] = true
 			table.insert(names, target .. entry.annotation)
 		end
 		return block("for " .. table.concat(names, ", ") .. " in " .. iterator .. " do",
-			body(node.items, 3, scope, false))
+			withPrelude(prelude, body(node.items, 3, scope, false)))
 	end
 
 	-- Declare (fn name ...), (fn t.name ...) or (fn t:name ...) in the current block.
@@ -529,13 +660,14 @@ local function compile(source: string, filename: string?, options: Options?): st
 			if #node.items < 3 then
 				fail(node, op .. " expects a name and a value")
 			end
-			local id, annotation, valueAt = typedBinding(node.items, 2)
+			local pattern, annotation, valueAt = bindingEntry(node.items, 2)
 			if valueAt ~= #node.items then
 				fail(node, op .. " expects exactly one value")
 			end
 			local value = emit(node.items[valueAt], env)
-			local name = bind(id, env, op == "var")
-			return finish("local " .. name .. annotation .. " = " .. value, "nil")
+			local lines: {string} = {}
+			destructure(pattern, value, annotation, env, op == "var", lines, {}, false)
+			return finish(table.concat(lines, "\n"), "nil")
 		elseif declared then
 			local code, value = fnStatement(node, declared, env)
 			return finish(code, value)
