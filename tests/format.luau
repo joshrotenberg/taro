@@ -69,6 +69,11 @@ local cases: {{string}} = {
 	{ "(a)(b)", "(a) (b)\n" },
 	{ "", "" },
 	{ "  \n ; only a comment", "; only a comment\n" },
+	-- A `#!` first line stays as written.
+	{ "#!/usr/bin/env -S taro run\n( print  1 )", "#!/usr/bin/env -S taro run\n(print 1)\n" },
+	{ "#!/x\n\n\n(a)\n", "#!/x\n(a)\n" },
+	{ "#!/x  ", "#!/x  \n" },
+	{ "#!/x\r\n(a)", "#!/x\n(a)\n" },
 }
 
 for _, case in cases do
@@ -85,7 +90,7 @@ for _, case in cases do
 end
 
 -- The formatter rejects what the reader rejects, at the reader's position.
-for _, case in { { "(fn f [x]", "bad.taro:1:1: unclosed list, expected )" }, { "(a))", "bad.taro:1:4: unexpected )" } } do
+for _, case in { { "(fn f [x]", "bad.taro:1:1: unclosed list, expected )" }, { "(a))", "bad.taro:1:4: unexpected )" }, { "#!/x\n(a", "bad.taro:2:1: unclosed list, expected )" } } do
 	checked += 1
 	local ok, message = pcall(Format.format, case[1], "bad.taro")
 	if ok or tostring(message) ~= case[2] then

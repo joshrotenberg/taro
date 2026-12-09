@@ -51,6 +51,13 @@ local function read(source: string, filename: string): {Node}
 		return source:sub(offset, offset)
 	end
 
+	-- A `#!` first line lets a script run directly, as with `#!/usr/bin/env -S taro run`.
+	if source:sub(1, 2) == "#!" then
+		while offset <= #source and peek() ~= "\n" do
+			take()
+		end
+	end
+
 	-- Decode the escape after a backslash, as Luau does, but reject unknown escapes.
 	local function escape(atLine: number, atColumn: number): string
 		local function invalid(): never

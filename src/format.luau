@@ -85,6 +85,12 @@ local function format(source: string, filename: string): string
 	source = source:gsub("\r\n", "\n"):gsub("\r", "\n")
 	-- Reject what the compiler cannot read, so formatting never changes its meaning.
 	Reader.read(source, filename)
+	-- A `#!` first line stays as written, above the formatted forms.
+	local shebang = source:match("^#![^\n]*")
+	if shebang then
+		local rest = source:sub(#shebang + 2)
+		return shebang .. "\n" .. (if rest:match("^%s*$") then "" else format(rest, filename))
+	end
 
 	local lines: {string} = {}
 	local current: {string} = {}
