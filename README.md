@@ -85,7 +85,7 @@ Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `w
 
 ## Roadmap
 
-Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: closure-free expression codegen ([#9](https://github.com/joshrotenberg/taro/issues/9)), CLI and binary releases ([#11](https://github.com/joshrotenberg/taro/issues/11)), editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
+Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: CLI and binary releases ([#11](https://github.com/joshrotenberg/taro/issues/11)), editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
 
 ## Contributing
 

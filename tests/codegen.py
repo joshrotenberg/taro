@@ -209,6 +209,23 @@ class CodegenTests(unittest.TestCase):
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["4", "9", "6"])
 
+    def test_statement_forms_in_expressions(self):
+        target = self.compile("""
+            (fn score [xs: [number] bonus: boolean] -> number
+              (local total: number (do (var n 0) (each [_ x (ipairs xs)] (set n (+ n x))) n))
+              (local extra (if bonus (do (print :bonus) 10) 0))
+              (local label: string (.. "s" (case total 6 (let [s "six"] s) _ "other")))
+              (+ total extra (# label)))
+            (fn count [...: number] -> number
+              (+ 0 (do (local t [...]) (# t))))
+            (var i 0)
+            (while (do (set i (+ i 1)) (< i 3)) (print i))
+            (print (score [1 2 3] true) (count 1 2 3) (and (> i 0) (let [j (* i 2)] j)))
+        """)
+        self.assertNotIn("(function(", target.read_text())
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", target).stdout.split(), ["1", "2", "bonus", "20", "3", "6"])
+
     def test_check_reports_source_positions(self):
         source = self.directory / "bad.taro"
         source.write_text(
