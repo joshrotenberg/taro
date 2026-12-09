@@ -28,13 +28,18 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro build src -o out` | Compile each `.taro` file under `src` to the same path under `out`, with a `.luau` extension. Copies `.luau` and `.lua` files, so `out` runs on its own. Skips hidden entries and `out`. Writes nothing if any file fails to compile |
 | `taro build file.taro -o file.luau` | Compile one file |
 | `taro check path` | Type-check a file, or every `.taro` file under a directory, with `luau-analyze` |
+| `taro fmt path` | Format a file, or every `.taro` file under a directory, in place |
+| `taro fmt --check path` | List the files that formatting would change, with exit code 1 if there are any |
+| `taro fmt -` | Format standard input to standard output |
 | `taro --version` | Print the version |
 
-Each command except `--version` takes `--native`. Errors and diagnostics go to stderr.
+Each command except `fmt` and `--version` takes `--native`. Errors and diagnostics go to stderr.
 
 `run` loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1.
 
 `repl` reads forms from standard input and prints each entry's values, with strings quoted. An entry can span lines: input that ends inside a form or string waits for more. Top-level `local`, `var`, `fn` and macro definitions persist between entries; a function from an earlier entry sees later `set`s of a `var`. Ctrl-D ends the session. The compiler option `repl` provides this to other hosts: pass the same `{ bindings = {}, macros = {} }` table for each entry, and run each compiled entry with a global `__taro_repl` table, which holds the top-level names.
+
+`fmt` keeps comments and line breaks as written, except line breaks before a closing bracket. It indents each line by the forms open at its start: two spaces for the body of `fn`, `let`, `when`, `each`, `case`, `local` and other binding and body forms, aligned with the first argument for a call or `if` whose first argument is on the head's line, and one column inside `[` and `{`. It puts one space between tokens on a line, moves closing brackets at the start of a line to the end of the line before, and keeps at most one blank line in a row. Strings are kept verbatim. A file the reader rejects is reported and left unchanged.
 
 For strict type diagnostics, run `lune run cli.luau check file.taro`. It compiles the file and every module it reaches through relative requires into a temporary `.taro-check` directory, analyzes the result with `luau-analyze`, removes the directory, and rewrites each diagnostic's position to the `.taro` file. The temporary directory sits in the deepest directory that holds all of those modules, so `.luaurc` files there and above apply. Positions resolve to the nearest enclosing form: each statement, call, operator, string, number and table literal is mapped, while a name resolves to the form around it. The exit code is `luau-analyze`'s.
 

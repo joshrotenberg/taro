@@ -3,7 +3,7 @@
 
 (fn quote-string [s: string] -> string
   (.. "\"" (s:gsub "[%c\"\\]" (fn [ch: string] -> string
-                                 (or (. escapes ch) (string.format "\\u%04x" (string.byte ch)))))
+                                (or (. escapes ch) (string.format "\\u%04x" (string.byte ch)))))
       "\""))
 
 ; An array has keys 1..n and nothing else.

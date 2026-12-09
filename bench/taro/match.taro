@@ -4,11 +4,11 @@
   (for [i 1 n]
     (local k (% i 5))
     (table.insert shapes
-      (if (= k 0) {:kind :circle :r (% i 10)}
-          (= k 1) {:kind :rect :w (% i 7) :h (% i 3)}
-          (= k 2) {:kind :tri :base (% i 9) :height 4}
-          (= k 3) [(% i 4) (% i 3)]
-          {:kind :point})))
+                  (if (= k 0) {:kind :circle :r (% i 10)}
+                      (= k 1) {:kind :rect :w (% i 7) :h (% i 3)}
+                      (= k 2) {:kind :tri :base (% i 9) :height 4}
+                      (= k 3) [(% i 4) (% i 3)]
+                      {:kind :point})))
   shapes)
 
 (fn score [s: any] -> number
