@@ -2,27 +2,25 @@ name: test
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    env:
-      LUNE_VERSION: 0.10.4
     steps:
       - uses: actions/checkout@v4
-      - name: Install Luau and Lune
+      - name: Install Luau and Lune from rokit.toml
         run: |
+          version() { sed -n "s/^$1 = \".*@\(.*\)\"/\1/p" rokit.toml; }
+          LUAU=$(version luau)
+          LUNE=$(version lune)
           mkdir -p "$HOME/bin"
-          curl -sSL -o luau.zip https://github.com/luau-lang/luau/releases/latest/download/luau-ubuntu.zip
+          curl -sSfL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU}/luau-ubuntu.zip"
+          curl -sSfL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE}/lune-${LUNE}-linux-x86_64.zip"
           unzip -q luau.zip -d "$HOME/bin"
-          curl -sSL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip"
           unzip -q lune.zip -d "$HOME/bin"
           chmod +x "$HOME/bin"/*
           echo "$HOME/bin" >> "$GITHUB_PATH"
-      - name: Analyze compiler
-        run: luau-analyze taro.luau reader.luau types.luau
-      - name: Unit tests
-        run: luau tests.luau
-      - name: Codegen tests
-        run: python3 test_codegen.py
+      - name: Test
+        run: ./scripts/test.sh

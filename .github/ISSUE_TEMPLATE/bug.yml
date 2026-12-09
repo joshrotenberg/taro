@@ -1,0 +1,30 @@
+name: Bug report
+description: The compiler crashes, rejects valid code, or emits wrong or ill-typed Luau.
+labels: [bug]
+body:
+  - type: textarea
+    id: source
+    attributes:
+      label: Taro source
+      description: The smallest program that shows the problem.
+      render: clojure
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Compiler error, generated Luau, `luau-analyze` output or runtime output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Taro commit, and `luau` and `lune` versions.

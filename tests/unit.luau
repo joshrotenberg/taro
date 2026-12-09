@@ -1,4 +1,4 @@
-local taro = require("./taro")
+local taro = require("../src/taro")
 
 local function evaluate(source)
 	local chunk, err = loadstring(taro.compile(source, "case.taro"))

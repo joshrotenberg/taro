@@ -1,0 +1,16 @@
+name: Language or tooling feature
+description: Propose a new form, type syntax or tool.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: Taro code you want to write, and the Luau it should compile to.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it enables. Mention the Fennel or Luau feature it mirrors, if any.

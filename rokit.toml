@@ -1,0 +1,4 @@
+# Toolchain for building and testing Taro. Install with `rokit install`.
+[tools]
+luau = "luau-lang/luau@0.749"
+lune = "lune-org/lune@0.10.4"
