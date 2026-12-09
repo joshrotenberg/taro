@@ -25,6 +25,8 @@ for name in ("do let when while for each set"):gmatch("%S+") do
 	blockForms[name] = true
 end
 local isIdentifier = Types.identifier
+-- The binding for `...` in a vararg function or at the top of a module.
+local varargs: Binding = { target = "...", mutable = false }
 
 local escapes: {[string]: string} = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
@@ -155,6 +157,9 @@ local function compile(source: string, filename: string?, options: Options?): st
 		end
 		if env[name] then
 			return env[name].target
+		end
+		if name == "..." then
+			return fail(node, "... is only available in a function that takes ...")
 		end
 		if name:match("^[^:]+:[^:]+$") then
 			return fail(node, "method reference " .. name .. " must be called")
@@ -300,6 +305,14 @@ local function compile(source: string, filename: string?, options: Options?): st
 		end
 	end
 
+	-- Run statements as an expression. Inside a vararg function the wrapper forwards `...`.
+	local function immediate(inner: string, env: Env): string
+		if env["..."] then
+			return "(function(...)\n" .. indent(inner) .. "\nend)(...)"
+		end
+		return "(function()\n" .. indent(inner) .. "\nend)()"
+	end
+
 	local function withPrelude(prelude: {string}, code: string): string
 		if #prelude == 0 then
 			return code
@@ -341,6 +354,8 @@ local function compile(source: string, filename: string?, options: Options?): st
 			fail(node, "fn expects a parameter vector")
 		end
 		local scope = table.clone(env)
+		-- Each function decides for itself whether `...` is in scope.
+		scope["..."] = nil
 		if method then
 			scope.self = { target = "self", mutable = false }
 		end
@@ -349,7 +364,13 @@ local function compile(source: string, filename: string?, options: Options?): st
 		while i <= #params.items do
 			local param, annotation, nextIndex = bindingEntry(params.items, i)
 			local target: string
-			if param.kind == "vector" or param.kind == "map" then
+			if token(param, "...") then
+				if nextIndex <= #params.items then
+					fail(param, "... must be the last parameter")
+				end
+				scope["..."] = varargs
+				target = "..."
+			elseif param.kind == "vector" or param.kind == "map" then
 				target = temporary()
 				destructureFields(param, target, scope, false, prelude, seen)
 			else
@@ -533,7 +554,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		local target = items[2]
 		local value = emit(items[3], env)
 		local lhs: string
-		if target.kind == "symbol" and (target.value:sub(1, 1) == ":" or literals[target.value]) then
+		if target.kind == "symbol" and (target.value:sub(1, 1) == ":" or literals[target.value] or target.value == "...") then
 			return fail(target, "set expects a var, a field or a (. table key) target")
 		elseif target.kind == "symbol" and not target.value:find(".", 1, true) then
 			local binding = env[target.value]
@@ -744,7 +765,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		elseif op == "fn" then
 			if fnName(node) then
 				local declaration = body({node}, 1, table.clone(env), true)
-				return "(function()\n" .. indent(declaration) .. "\nend)()"
+				return immediate(declaration, env)
 			end
 			return "(" .. fn(node, env, "function", "", false, false) .. ")"
 		elseif op == "::" then
@@ -753,7 +774,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 			end
 			return "(" .. emit(items[2], env) .. " :: " .. Types.emit(items[3], path) .. ")"
 		elseif blockForms[op] then
-			return "(function()\n" .. indent(statement(node, env, true)) .. "\nend)()"
+			return immediate(statement(node, env, true), env)
 		elseif op == "." then
 			if #items < 3 then
 				fail(node, ". expects a table and at least one key")
@@ -786,7 +807,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		start = 2
 	end
 	local header = if native then "--!strict\n--!native\n" else "--!strict\n"
-	return header .. body(forms, start, {}, true) .. "\n"
+	return header .. body(forms, start, { ["..."] = varargs }, true) .. "\n"
 end
 
 return { compile = compile }
