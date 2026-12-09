@@ -85,7 +85,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `(or p1 p2)` patterns | Same | At any depth |
 | `(= value)` pin | Taro only | |
 | Multiple-value patterns `(true v)` | Same | |
-| `case-try`, `match-try` | No | |
+| `case-try`, `match-try` | Same | Without `catch`, gives back as many failing values as the failed pattern looks at, not all of them |
 
 ## Flow control
 

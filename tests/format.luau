@@ -36,6 +36,7 @@ local cases: {{string}} = {
 	{ "(do (a)\n(b))", "(do (a)\n    (b))\n" },
 	{ "(each [_ x (ipairs xs)]\n(print x))", "(each [_ x (ipairs xs)]\n  (print x))\n" },
 	{ "(case x\n1 :one\n_ :other)", "(case x\n  1 :one\n  _ :other)\n" },
+	{ "(case-try (f)\nx (g x)\n(catch\n_ nil))", "(case-try (f)\n  x (g x)\n  (catch\n    _ nil))\n" },
 	{ "(local t\n{:a 1})", "(local t\n  {:a 1})\n" },
 	{ "(: s :upper\n:x)", "(: s :upper\n   :x)\n" },
 	{ "(-> x\n(f a)\ng)", "(-> x\n    (f a)\n    g)\n" },

@@ -232,6 +232,27 @@ class CodegenTests(unittest.TestCase):
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["2", "10", "11,12,13"])
 
+    def test_case_try(self):
+        # Each step's value is matched before the next runs; catch sees the first failure (#40).
+        target = self.compile("""
+            (fn half [n: number] -> (values number? string?)
+              (if (= (% n 2) 0) (values (/ n 2) nil) (values nil (.. "odd: " n))))
+            (fn quarter [n: number] -> (values number? string?)
+              (case-try (half n)
+                h (half h)
+                q (values q nil)
+                (catch (nil err) (values nil err) _ (values nil nil))))
+            (fn eighth [n: number] -> number?
+              (case-try (half n)
+                h (half h)
+                q (/ q 2)))
+            (local (_ err) (quarter 6))
+            (print (quarter 8) err (eighth 16) (eighth 4))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split("\t"),
+                         ["2", "odd: 3", "2", "0.5\n"])
+
     def test_literals(self):
         target = self.compile(r"""
             (local mask: number 0xff_ff)

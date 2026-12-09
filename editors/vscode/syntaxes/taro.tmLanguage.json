@@ -110,7 +110,7 @@
       }
     },
     "head-special": {
-      "match": "\\G\\s*(if|when|do|let|set|tset|while|for|each|icollect|collect|fcollect|accumulate|faccumulate|break|continue|case|match|where|values|doto|comment|native|quote|quasiquote|unquote|unquote-splicing|import-macros|hashfn)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "match": "\\G\\s*(if|when|do|let|set|tset|while|for|each|icollect|collect|fcollect|accumulate|faccumulate|break|continue|case|match|where|values|doto|comment|native|quote|quasiquote|unquote|unquote-splicing|import-macros|hashfn|case-try|match-try|catch)(?=[\\s()\\[\\]{};\"'`,]|$)",
       "captures": { "1": { "name": "keyword.control.taro" } }
     },
     "head-operator": {
