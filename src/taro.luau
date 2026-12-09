@@ -34,12 +34,12 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . ?. :: -> ->> -?> -?>> doto :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
 local blockForms: {[string]: boolean} = {}
-for name in ("do let when while for each icollect collect fcollect accumulate faccumulate set case match ?. -?> -?>> doto"):gmatch("%S+") do
+for name in ("do let when while for each icollect collect fcollect accumulate faccumulate set tset case match ?. -?> -?>> doto"):gmatch("%S+") do
 	blockForms[name] = true
 end
 local isIdentifier = Types.identifier
@@ -488,6 +488,14 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		destructureFields(pattern, source, env, mutable, lines, seen)
 	end
 
+	-- The name of a string or keyword key that is a Luau identifier, written as `t.name`.
+	local function identifierKey(key: Node): string?
+		local name = if key.kind == "string" then key.value
+			elseif key.kind == "symbol" and key.value:match("^:.") then key.value:sub(2)
+			else nil
+		return if name and isIdentifier(name) then name else nil
+	end
+
 	local function field(source: string, name: string): string
 		return source .. (if isIdentifier(name) then "." .. name else "[" .. quote(name) .. "]")
 	end
@@ -650,7 +658,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return "(" .. mark(node) .. op .. " " .. emit(items[2], env) .. ")"
 		end
 		if op == "not" or op == "#" or n < 2 or (binaryOnly[op] and n ~= 2) then
-			fail(node, "wrong number of operands for " .. op)
+			fail(node, "wrong number of operands for " .. items[1].value)
 		end
 		local operands = table.move(items, 2, #items, 1, {})
 		if op == "and" or op == "or" then
@@ -1476,7 +1484,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					table.insert(saves, "local " .. saved .. " = " .. keyCode)
 					keyCode = saved
 				end
+				local name = if key then identifierKey(key) else nil
 				target.code = if target.dotted then field(baseCode, target.dotted)
+					elseif name then prefixExpression(baseCode) .. "." .. name
 					else prefixExpression(baseCode) .. "[" .. (keyCode :: string) .. "]"
 			end
 			table.insert(codes, target.code)
@@ -1932,6 +1942,20 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return finish(code, value)
 		elseif op == "case" or op == "match" then
 			return caseStatement(node, env, tail, op == "match")
+		elseif op == "tset" then
+			-- Fennel's (tset t k ... v) is (set (. t k ...) v).
+			local items = node.items
+			if #items < 4 then
+				fail(node, "tset expects a table, at least one key and a value")
+			end
+			local target: Node = { kind = "list", value = "", line = node.line, column = node.column,
+				items = table.move(items, 2, #items - 1, 2, { rename(items[1], ".") }) }
+			local form: Node = { kind = "list", value = "", line = node.line, column = node.column,
+				items = { rename(items[1], "set"), target, items[#items] } }
+			return statement(form, env, tail)
+		elseif op == "comment" then
+			-- No code; the value is nil.
+			return if tail == true then "return nil" else ""
 		elseif op == "set" then
 			return finish(setStatement(node, env), "nil")
 		elseif op == "->" or op == "->>" then
@@ -2032,11 +2056,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				for i = 1, #parts, 2 do
 					-- A string key that is an identifier is written `name = v`, which Luau builds
 					-- from a table template; other keys are written `[k] = v`.
-					local key = items[i]
-					local name = if key.kind == "string" then key.value
-						elseif key.kind == "symbol" and key.value:match("^:.") then key.value:sub(2)
-						else nil
-					if name and isIdentifier(name) then
+					local name = identifierKey(items[i])
+					if name then
 						table.insert(fields, (parts[i]:match("^[\1][^\2]*\2") or "") .. name .. " = " .. parts[i + 1])
 					else
 						table.insert(fields, "[" .. parts[i] .. "] = " .. parts[i + 1])
@@ -2118,11 +2139,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			local result = prefixExpression(parts[1])
 			for i = 2, #parts do
 				-- A string key that is an identifier is written as a field, t.name.
-				local key = items[i + 1]
-				local name = if key.kind == "string" then key.value
-					elseif key.kind == "symbol" and key.value:match("^:.") then key.value:sub(2)
-					else nil
-				result ..= if name and isIdentifier(name) then "." .. name else "[" .. parts[i] .. "]"
+				local name = identifierKey(items[i + 1])
+				result ..= if name then "." .. name else "[" .. parts[i] .. "]"
 			end
 			return result
 		elseif op == "values" then
@@ -2138,6 +2156,11 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			fail(node, "(" .. op .. ") must be a statement, not part of an expression")
 		elseif op == "->" or op == "->>" then
 			return emit(threaded(node), env)
+		elseif op == "length" or op == "not=" then
+			-- Fennel's names for # and ~=.
+			return operation(node, env, if op == "length" then "#" else "~=")
+		elseif op == "comment" then
+			return "nil"
 		elseif infix[op] or op == "not" or op == "#" then
 			return operation(node, env, op)
 		end

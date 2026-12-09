@@ -48,6 +48,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
 | `(var x value)` | Bind a mutable name. Only `var` names can be targets of `set` |
 | `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set |
+| `(tset t k v)`, `(tset t k1 k2 v)` | Fennel's name for `(set (. t k1 k2) v)` |
 | `(let [x 2 y (+ x 1)] (* x y))` | Sequential bindings in a new scope |
 | `(do expr ... last)` | Evaluate in order and return the final value |
 | `(if test yes no)` | Evaluate one branch. Omitting the else yields `nil` |
@@ -115,7 +116,7 @@ Unlike Luau, Taro rejects an unknown escape such as `\q`. Strings that are valid
 
 Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern with a separate colon: `(fn len [{: x : y}: Point] ...)`. A pattern compiles to a temporary local followed by one `local` per name, so it adds no function calls.
 
-Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, runs as statements before the enclosing statement and leaves its value in a temporary; see [Statement forms in expressions](#statement-forms-in-expressions). A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
+Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, runs as statements before the enclosing statement and leaves its value in a temporary; see [Statement forms in expressions](#statement-forms-in-expressions). A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`. Fennel's names `not=` and `length` mean `~=` and `#`. `(comment ...)` compiles to no code, and its value is `nil`.
 
 ## Statement forms in expressions
 
