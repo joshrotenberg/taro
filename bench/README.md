@@ -32,10 +32,10 @@ python3 bench/run.py --runs 3 --only fib,match --no-compiler
 
 | | Version |
 | --- | --- |
-| CPU | Intel(R) Xeon(R) Processor @ 2.10GHz, 4 logical CPUs (a cloud VM) |
+| CPU | Intel(R) Xeon(R) Processor @ 2.30GHz, 4 logical CPUs (a cloud VM) |
 | OS | Linux 6.18.44 |
-| Taro | git 4d6c245 |
-| Fennel | 1.6.1 (release tag), built from source, launcher on PUC Lua 5.4 |
+| Taro | git b492164 |
+| Fennel | 1.6.1 (release tag, the latest release), built from source, launcher on PUC Lua 5.4 |
 | luau, luau-compile | 0.749 |
 | lune | 0.10.4 |
 | lua5.4 | 5.4.6 |
@@ -47,14 +47,14 @@ python3 bench/run.py --runs 3 --only fib,match --no-compiler
 
 | Benchmark | Taro / luau | Taro / luau --codegen | Taro untyped / luau --codegen | Fennel / luau | Fennel / luau --codegen | Fennel / lua5.4 | Fennel / luajit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| fib | 0.692 | 0.502 | 0.479 | 0.693 | 0.493 | 0.722 | 0.131 |
-| mandel | 1.273 | 0.343 | 0.292 | 1.096 | 0.296 | 1.517 | 0.136 |
-| sort | 1.122 | 1.090 | 1.096 | 1.115 | 1.083 | 1.590 | 1.371 |
-| strings | 0.986 | 1.044 | 1.018 | 1.108 | 0.981 | 1.216 | 0.882 |
-| hof | 0.997 | 0.568 | 0.585 | 1.144 | 0.619 | 2.205 | 0.335 |
-| match | 1.035 | 0.567 | 0.530 | 2.823 | 1.992 | 2.972 | 0.232 |
+| fib | 0.462 | 0.306 | 0.322 | 0.460 | 0.293 | 0.455 | 0.080 |
+| mandel | 0.687 | 0.197 | 0.190 | 0.738 | 0.191 | 0.902 | 0.082 |
+| sort | 0.677 | 0.660 | 0.665 | 0.685 | 0.703 | 0.968 | 0.767 |
+| strings | 0.530 | 0.456 | 0.499 | 0.474 | 0.542 | 0.625 | 0.532 |
+| hof | 0.587 | 0.382 | 0.381 | 0.603 | 0.402 | 1.163 | 0.212 |
+| match | 0.493 | 0.257 | 0.256 | 1.673 | 1.137 | 1.712 | 0.166 |
 
-Every configuration printed the same result. The machine was noisy: the ratio between the slowest and fastest of the 5 runs reached 1.3x to 2.6x for the worst cell of each benchmark. Treat differences below about 15% as noise. For example, Taro's and Fennel's `mandel` compile to the same Luau bytecode, give or take one `JUMP`, yet their interpreted medians differ by 16%.
+Every configuration printed the same result. The ratio between the slowest and fastest of the 5 runs reached 1.2x to 1.7x for the worst cell of each benchmark. Treat differences below about 15% as noise. For example, Taro's and Fennel's `mandel` compile to the same Luau bytecode, give or take one `JUMP`, yet their interpreted medians differ by 7%.
 
 ### Generated code size
 
@@ -65,7 +65,7 @@ Every configuration printed the same result. The machine was noisy: the ratio be
 | sort | 27 | 665 | 938 | 27 | 582 | 921 |
 | strings | 18 | 484 | 575 | 17 | 453 | 557 |
 | hof | 45 | 1126 | 1153 | 50 | 974 | 1140 |
-| match | 49 | 1596 | 1696 | 70 | 1933 | 1885 |
+| match | 54 | 1446 | 1398 | 70 | 1933 | 1885 |
 
 Bytecode is the size of `luau-compile --binary -O2` of each output. Taro indents with tabs and Fennel with two spaces. Taro's bytes include type annotations and the `--!strict` line.
 
@@ -73,31 +73,31 @@ Bytecode is the size of `luau-compile --binary -O2` of each output. Taro indents
 
 | Compiler | Seconds per compile | ms per 1000 lines |
 | --- | --- | --- |
-| Taro compiler on luau -O2 | 1.292 | 49.7 |
-| Taro compiler on luau -O2 --codegen | 0.907 | 34.9 |
-| Taro compiler on lune | 1.462 | 56.2 |
-| Fennel compiler on lua5.4 | 10.909 | 419.5 |
-| Fennel compiler on luajit | 5.165 | 198.6 |
+| Taro compiler on luau -O2 | 0.761 | 29.3 |
+| Taro compiler on luau -O2 --codegen | 0.682 | 26.2 |
+| Taro compiler on lune | 0.859 | 33.0 |
+| Fennel compiler on lua5.4 | 6.820 | 262.2 |
+| Fennel compiler on luajit | 3.411 | 131.2 |
 
 | Whole command, process wall time | Seconds |
 | --- | --- |
-| `lune run cli.luau big.taro` | 1.678 |
-| `fennel --compile big.fnl` (lua5.4) | 9.498 |
+| `lune run cli.luau big.taro` | 0.955 |
+| `fennel --compile big.fnl` (lua5.4) | 5.839 |
 
-The output is 50,007 lines for Taro and 54,006 for Fennel. Both compilers are slightly superlinear: per 1000 lines, Taro took about 29 ms on a 1300-line input, 36 ms at 5200 lines and 50 ms at 26,000 lines. Fennel on LuaJIT took 168, 189 and 199 ms. Removing the `case` form from each function cut Fennel's time by about a third, and Taro's hardly at all.
+The output is 50,007 lines for Taro and 54,006 for Fennel. Both compilers are slightly superlinear: per 1000 lines on `luau -O2`, Taro took 20 ms on a 1305-line input (`--functions 100`), 23 ms at 5205 lines and 29 ms at 26,005 lines. Fennel on LuaJIT took 78, 106 and 131 ms.
 
 ## Interpretation
 
 - **Most of the time, the two languages produce the same program.** For `fib`, `mandel`, `sort`, `strings` and `hof`, the Luau that Taro emits and the Lua that Fennel emits differ only in annotations, parentheses and layout, and their bytecode is almost identical. The timings agree within noise. Neither front end adds a runtime cost to plain loops, calls and closures.
-- **Pattern matching is the exception: Taro is about 2.7x faster on Luau** (1.04 s against 2.82 s interpreted, 0.57 s against 1.99 s native). Both compile `case` to a similar `if`/`elseif` chain, but Fennel writes the table test as `_G.type(s) == "table"`, so that a local named `type` cannot shadow it. On Luau, `_G.type` is a table lookup plus an ordinary call, while a bare global `type` compiles to a fast builtin call. With `_G.type` replaced by `type` by hand, Fennel's `match` runs in about 1.2 s interpreted, the same as Taro. This costs much less on LuaJIT, which runs the same Lua in 0.23 s.
+- **Pattern matching is the exception: Taro is about 3.4x faster on Luau** (0.49 s against 1.67 s interpreted, 0.26 s against 1.14 s native). Most of the gap is one call: Fennel writes the table test as `_G.type(s) == "table"`, so that a local named `type` cannot shadow it. On Luau, `_G.type` is a table lookup plus an ordinary call, while a bare global `type` compiles to a fast builtin call. With `_G.type` replaced by `type` by hand, Fennel's `match` runs in 0.72 s interpreted and 0.32 s native. Taro is still about 1.5x faster interpreted, because consecutive clauses share their leading tests and only the pattern names a body uses are bound, which also makes its output smaller. `_G.type` costs much less on LuaJIT, which runs the same Lua in 0.17 s.
 - **Type annotations made no measurable difference** under `luau --codegen`. The untyped Taro runs are within noise of the typed ones, and of Fennel's untyped output. These benchmarks use mostly numbers whose tags native code checks cheaply. Annotations may matter more for vector math or with table-shape types. The `--native` flag (`--!native`) also made no difference here, because `luau --codegen` compiles every function natively anyway. It matters in hosts such as Roblox.
-- **Native Luau helps loops and calls, not library code.** `--codegen` gives 3.5–4x on `mandel` and about 1.8x on `hof` and `match`, but nothing on `sort` and `strings`, which spend their time in `table.sort` and the string library. On those two, LuaJIT is no faster than Luau either.
-- **LuaJIT is in a different league on the CPU-bound loops**: 2–4x faster than native Luau and 4–9x faster than interpreted Luau on `fib`, `mandel`, `hof` and `match`. It is shown only for reference, since Taro targets Luau.
-- **The Taro compiler is several times faster than Fennel's** on this input: 35–50 ms per 1000 lines, against 200–420 ms. Comparing the fastest host for each, Taro on `luau --codegen` against Fennel on LuaJIT, the gap is 5.7x. Part of the gap is in the hosts, since Luau's interpreter is faster than PUC Lua 5.4. Part is in the work done: Fennel expands its macros (including `case`) in a full compile-time Lua environment, and its compiler does more scope and name bookkeeping. Running the Taro compiler with `--codegen` saves another 30%.
+- **Native Luau helps loops and calls, not library code.** `--codegen` gives 3.5x on `mandel`, about 1.9x on `match` and 1.5x on `hof` and `fib`, but little or nothing on `sort` and `strings`, which spend their time in `table.sort` and the string library. On those two, LuaJIT is no faster than Luau either.
+- **LuaJIT is in a different league on the CPU-bound loops**: 1.5–4x faster than native Luau and 3–8x faster than interpreted Luau on `fib`, `mandel`, `hof` and `match`. It is shown only for reference, since Taro targets Luau.
+- **The Taro compiler is several times faster than Fennel's** on this input: 26–33 ms per 1000 lines, against 131–262 ms. Comparing the fastest host for each, Taro on `luau --codegen` against Fennel on LuaJIT, the gap is 5x. Part of the gap is in the hosts, since Luau's interpreter is faster than PUC Lua 5.4. Part is in the work done: Fennel expands its macros (including `case`) in a full compile-time Lua environment, and its compiler does more scope and name bookkeeping. Running the Taro compiler with `--codegen` saves another 10%.
 
 ### Caveats
 
-- One noisy 4-CPU virtual machine, wall time including process startup, 5 runs. The differences that are clearly real are the ones much larger than the spread: `match` on Luau, the interpreter against native code against LuaJIT, and compiler speed.
+- One 4-CPU virtual machine, wall time including process startup, 5 runs. The differences that are clearly real are the ones much larger than the spread: `match` on Luau, the interpreter against native code against LuaJIT, and compiler speed.
 - The benchmarks are small and synthetic. Real programs spend more time in library calls, allocation and I/O.
 - The idioms were chosen to be equivalent. A Fennel programmer targeting Luau could avoid `case` on hot paths, and either language could be tuned further.
 - The synthetic input for compiler speed has a fixed mix of forms, and it doesn't use macros. Real code may favour one compiler more than the other.
