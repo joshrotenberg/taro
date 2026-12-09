@@ -24,6 +24,7 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro file.taro` | Print the compiled module |
 | `taro file.taro -o file.luau` | Write the compiled module to a file, creating its directory |
 | `taro run file.taro args...` | Compile and run the file in [Lune](https://github.com/lune-org/lune), passing `args` as `...` |
+| `taro -e code args...` | Compile and run `code` in Lune, passing `args` as `...`, and print its values as `repl` does |
 | `taro repl` | Start an interactive session |
 | `taro build src -o out` | Compile each `.taro` file under `src` to the same path under `out`, with a `.luau` extension. Copies `.luau` and `.lua` files, so `out` runs on its own. Skips hidden entries and `out`. Writes nothing if any file fails to compile |
 | `taro build file.taro -o file.luau` | Compile one file |
@@ -45,6 +46,8 @@ A file can start with a `#!` line, which the compiler and the formatter skip, so
 After `chmod +x hello.taro`, `./hello.taro a b` prints `hello a b`. Script arguments arrive in `...`; Lune's `process.args` holds `taro`'s own arguments, starting with `run`.
 
 `run` loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1.
+
+`-e` runs as `run` does, with relative requires resolved from the current directory. Errors read `-e:line:column`; nothing is printed when the code returns no values or only `nil`.
 
 `repl` reads forms from standard input and prints each entry's values, with strings quoted. An entry can span lines: input that ends inside a form or string waits for more. Top-level `local`, `var`, `fn` and macro definitions persist between entries; a function from an earlier entry sees later `set`s of a `var`. Ctrl-D ends the session. The compiler option `repl` provides this to other hosts: pass the same `{ bindings = {}, macros = {} }` table for each entry, and run each compiled entry with a global `__taro_repl` table, which holds the top-level names.
 

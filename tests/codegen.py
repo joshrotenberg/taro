@@ -523,6 +523,24 @@ class CodegenTests(unittest.TestCase):
             "repl:1:7: unexpected )",
         ])
 
+    def test_eval(self):
+        def taro(*args):
+            return run("lune", "run", "cli.luau", *args, check=False)
+
+        self.assertEqual(taro("-e", "(+ 1 2)").stdout, "3\n")
+        self.assertEqual(taro("-e", '(values 1 "s" nil)').stdout, '1\t"s"\tnil\n')
+        self.assertEqual(taro("-e", "(print ...)", "a", "-b").stdout, "a -b\n")
+        self.assertEqual(taro("-e", "nil").stdout, "")
+        self.assertEqual(taro("--native", "-e", "(* 6 7)").stdout, "42\n")
+        self.assertEqual(taro("-e", "(local fs (require :@lune/fs)) (fs.isFile :cli.luau)").stdout,
+                         "true\n")
+
+        result = taro("-e", "(a")
+        self.assertEqual((result.returncode, result.stderr), (1, "-e:1:1: unclosed list, expected )\n"))
+        result = taro("-e", '(print :before)\n(error "bad")')
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "before\n", "-e:2:1: bad\n"))
+        self.assertEqual(taro("-e").returncode, 2)
+
     def test_standalone_binary(self):
         bundle = self.directory / "taro.luau"
         binary = self.directory / "taro"

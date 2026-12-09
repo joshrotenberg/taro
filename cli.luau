@@ -12,6 +12,7 @@ local usage = [[
 Usage:
   taro [--native] <file.taro> [-o <out.luau>]   Compile a file to stdout, or to <out.luau>
   taro run [--native] <file.taro> [args...]     Compile and run a file in Lune
+  taro -e <code> [args...]                      Compile and run code in Lune, printing its values
   taro repl [--native]                          Start an interactive session
   taro build [--native] <src> -o <out>          Compile a file, or every .taro file under a directory
   taro check [--native] <file-or-dir>           Type-check with luau-analyze, reporting .taro positions
@@ -57,6 +58,12 @@ while i <= #args do
 		checkOnly = true
 	elseif arg == "-" and command == "fmt" and not given then
 		given = arg
+	elseif arg == "-e" and command == "print" and not given and not output and args[i + 1] then
+		-- Arguments after the code go to the program.
+		command = "eval"
+		given = args[i + 1]
+		programArgs = table.move(args, i + 2, #args, 1, {})
+		break
 	elseif arg == "-o" and (command == "build" or command == "print") and args[i + 1] and not output then
 		output = args[i + 1]
 		i += 1
@@ -239,6 +246,16 @@ loadFile = function(path: string): (...any) -> ...any
 	return luau.load(code, { debugName = path, environment = { require = requireFrom(path) } })
 end
 
+-- Values from `first` on, as the REPL shows them: strings quoted, separated by tabs.
+local function shownValues(values: {n: number, [number]: any}, first: number): string
+	local shown: {string} = {}
+	for at = first, values.n do
+		local value = values[at]
+		table.insert(shown, if type(value) == "string" then ("%q"):format(value) else stdio.format(value))
+	end
+	return table.concat(shown, "\t")
+end
+
 -- Whether a compile error only says that the input stopped early.
 local function incomplete(message: string): boolean
 	return message:find(": unclosed ", 1, true) ~= nil or message:find(": unterminated string", 1, true) ~= nil
@@ -279,12 +296,7 @@ if command == "repl" then
 		if not results[1] then
 			stdio.ewrite(locateError(tostring(results[2]), { repl = map }) .. "\n")
 		elseif results.n > 1 then
-			local shown: {string} = {}
-			for at = 2, results.n do
-				local value = results[at]
-				table.insert(shown, if type(value) == "string" then ("%q"):format(value) else stdio.format(value))
-			end
-			stdio.write(table.concat(shown, "\t") .. "\n")
+			stdio.write(shownValues(results, 2) .. "\n")
 		end
 	end
 	process.exit(0)
@@ -355,6 +367,23 @@ if command == "run" then
 	local ran, err = pcall(chunk, table.unpack(programArgs))
 	if not ran then
 		exitWith(locateError(tostring(err), maps), 1)
+	end
+	process.exit(0)
+end
+
+if command == "eval" then
+	-- The code is a module named -e, so errors read "-e:1:5:" and requires resolve from
+	-- the current directory.
+	local code, map = attempt(function()
+		return taro.compileWithMap(given :: string, "-e", { native = native, readModule = readModule })
+	end)
+	maps["-e"] = map
+	local chunk = luau.load(code, { debugName = "-e", environment = { require = requireFrom("-e") } })
+	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
+	if not results[1] then
+		exitWith(locateError(tostring(results[2]), maps), 1)
+	elseif results.n > 2 or (results.n == 2 and results[2] ~= nil) then
+		stdio.write(shownValues(results, 2) .. "\n")
 	end
 	process.exit(0)
 end
