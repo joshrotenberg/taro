@@ -9,6 +9,8 @@
 
 ### Added
 
+- Number literals: hexadecimal `0xff`, binary `0b1010` and `_` digit separators. ([#6](https://github.com/joshrotenberg/taro/issues/6))
+- String escapes: `\xNN`, `\ddd`, `\u{XXXX}`, `\z`, `\a`, `\b`, `\f`, `\v`, `\'` and backslash-newline. ([#7](https://github.com/joshrotenberg/taro/issues/7))
 - Pattern matching with `case` and `match`: literals, `_`, non-nil and `?nilable` names, table patterns, repeated names, `(= value)` pins, `(where pattern guard ...)` and multiple-value patterns such as `(true v)`. Compiles to an `if`/`elseif` chain. ([#4](https://github.com/joshrotenberg/taro/issues/4))
 - Singleton string types: `"circle"` or `:circle` in type position.
 - Multiple values: `(values a b)`, multiple bindings `(local (a b) ...)` in `local`, `let` and `var`, `(set (a b) ...)`, and result type packs `-> (values number string)` with variadic `...T`. ([#3](https://github.com/joshrotenberg/taro/issues/3))

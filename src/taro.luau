@@ -31,7 +31,9 @@ local varargs: Binding = { target = "...", mutable = false }
 local escapes: {[string]: string} = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
 local function quote(value: string): string
-	local escaped = value:gsub('[%c"\\]', function(ch)
+	-- Valid UTF-8 stays readable; other bytes above 127 are escaped so the output is UTF-8.
+	local pattern = if utf8.len(value) then '[%c"\\]' else '[%c"\\\128-\255]'
+	local escaped = value:gsub(pattern, function(ch)
 		return escapes[ch] or ("\\%03d"):format(string.byte(ch))
 	end)
 	return '"' .. escaped .. '"'

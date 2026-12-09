@@ -72,7 +72,6 @@ Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). The [
 
 | Issue | Topic |
 | --- | --- |
-| [#6](https://github.com/joshrotenberg/taro/issues/6), [#7](https://github.com/joshrotenberg/taro/issues/7) | Complete number and string literals |
 | [#8](https://github.com/joshrotenberg/taro/issues/8) | Type errors at `.taro` source locations |
 | [#10](https://github.com/joshrotenberg/taro/issues/10) | Multi-file builds and `require` |
 | [#13](https://github.com/joshrotenberg/taro/issues/13) | `break`, `continue`, `&until` |
