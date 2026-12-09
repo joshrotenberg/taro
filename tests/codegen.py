@@ -201,6 +201,21 @@ class CodegenTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("string", result.stdout + result.stderr)
 
+    def test_threading(self):
+        # Each -?> step is narrowed to a non-nil value, so strict analysis accepts it (#34).
+        target = self.compile("""
+            (type-alias Inner {:b number})
+            (type-alias Outer {:a (| Inner nil)})
+            (fn find [x: (| Outer nil)] -> number?
+              (-?> x (. :a) (. :b)))
+            (fn label [n: number] -> string
+              (->> n (string.format "%03d") (.. "#")))
+            (local log: [string] (doto [] (table.insert :x) (table.insert :y)))
+            (print (find {:a {:b 7}}) (find {:a nil}) (find nil) (label 7) (table.concat log ","))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["7", "nil", "nil", "#007", "x,y"])
+
     def test_literals(self):
         target = self.compile(r"""
             (local mask: number 0xff_ff)

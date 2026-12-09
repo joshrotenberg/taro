@@ -64,6 +64,9 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(s:upper)`, `(: s :upper)` | Method call |
 | `(fn M.add [a b] ...)`, `(fn M:get [] self.n)` | Define a table field or method (`self` is implicit) |
 | `(-> x (f a) g)` | Insert the previous result as the first argument, giving `(g (f x a))` |
+| `(->> x (f a) g)` | Insert the previous result as the last argument, giving `(g (f a x))` |
+| `(-?> x (. :a) (. :b))`, `(-?>> ...)` | Like `->` and `->>`, but stop with `nil` when a step gives `nil`. Each result is saved and tested, so Luau narrows it to a non-nil type |
+| `(doto (make) (: :init) (table.insert 1))` | Evaluate a value once, call each form with it as the first argument, and give the value |
 
 The last expression of a file or function supplies its return value. Loops and `set` yield `nil`. Loop variables and parameters are immutable; bind a `var` inside the loop to change a copy. Loop bindings take type annotations, such as `(for [i: number 1 3] ...)`.
 
