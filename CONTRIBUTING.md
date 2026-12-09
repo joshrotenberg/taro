@@ -18,15 +18,17 @@ rokit install
 | `src/reader.luau` | Reader: source text to nodes with line and column |
 | `src/types.luau` | Type syntax to Luau type annotations |
 | `src/macros.luau` | Forms and helper functions for macro code at compile time |
+| `src/format.luau` | Formatter for `taro fmt` |
 | `src/taro.luau` | Compiler: nodes to a Luau module |
 | `cli.luau` | Lune command-line driver |
 | `scripts/bundle.luau` | Bundles `cli.luau` and `src/` into one file for `lune build` |
 | `tests/unit.luau` | Runtime results and compile errors, run with `luau` |
 | `tests/codegen.py` | Strict `luau-analyze`, `--codegen` runs and native assembly checks |
+| `tests/format.luau` | Formatter cases, and checks that examples are formatted, run with `lune` |
 | `tests/docs.luau` | Examples in `docs/reference.md` and `README.md`, run with `lune` |
 | `examples/` | Example programs, compiled and run by the codegen tests |
 | `docs/reference.md` | Language reference |
-| `editors/vscode/` | VS Code extension: TextMate grammar, language configuration and grammar tests |
+| `editors/vscode/` | VS Code extension: TextMate grammar, language configuration, formatting provider and their tests |
 
 ## Changes
 
@@ -34,6 +36,7 @@ rokit install
 - Add tests for each new form: a runtime `check` and compile-error `rejects` cases in `tests/unit.luau`, and a strict-analyzer case in `tests/codegen.py` when the form affects types or generated statements.
 - Add a new special form or operator to the lists in `editors/vscode/syntaxes/taro.tmLanguage.json`.
 - Document new forms in `docs/reference.md`. `tests/docs.luau` checks that each ` ```taro ` or ` ```clojure ` block compiles, that a ` ```luau ` block after one appears in its output, and that each row of a table headed `Taro | Luau` compiles to output containing its Luau, where ` ... ` matches any text. A `<!-- doctest: forms -->` line before a table adds `forms` before each row, for names the rows need.
+- Format changed `.taro` files with `lune run cli.luau fmt <path>`. `tests/format.luau` fails on an unformatted file under `examples/` or `bench/`.
 - Generated code must pass `luau-analyze` in `--!strict` mode.
 - Update `docs/reference.md` and add a line under "Unreleased" in `CHANGELOG.md`.
 - `./scripts/test.sh` must pass. CI runs the same script.

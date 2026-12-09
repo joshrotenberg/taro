@@ -1,7 +1,7 @@
 {
   "name": "taro",
   "displayName": "Taro",
-  "description": "Syntax highlighting for Taro, a Lisp that compiles to Luau",
+  "description": "Syntax highlighting and formatting for Taro, a Lisp that compiles to Luau",
   "version": "0.1.0",
   "publisher": "joshrotenberg",
   "license": "MIT",
@@ -15,13 +15,25 @@
   "engines": {
     "vscode": "^1.75.0"
   },
-  "categories": ["Programming Languages"],
+  "categories": [
+    "Programming Languages",
+    "Formatters"
+  ],
+  "activationEvents": [
+    "onLanguage:taro"
+  ],
+  "main": "./src/extension.js",
   "contributes": {
     "languages": [
       {
         "id": "taro",
-        "aliases": ["Taro", "taro"],
-        "extensions": [".taro"],
+        "aliases": [
+          "Taro",
+          "taro"
+        ],
+        "extensions": [
+          ".taro"
+        ],
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./icons/taro-file.svg",
@@ -35,10 +47,25 @@
         "scopeName": "source.taro",
         "path": "./syntaxes/taro.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Taro",
+      "properties": {
+        "taro.command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "taro"
+          ],
+          "markdownDescription": "The Taro command line, as an executable and its arguments. Formatting runs it with `fmt -` appended. From a checkout, use `[\"lune\", \"run\", \"/path/to/taro/cli.luau\"]`."
+        }
+      }
+    }
   },
   "scripts": {
-    "test": "node --test --test-reporter=dot test/grammar.test.mjs"
+    "test": "node --test --test-reporter=dot test/grammar.test.mjs test/run.test.mjs"
   },
   "devDependencies": {
     "vscode-oniguruma": "^2.0.1",

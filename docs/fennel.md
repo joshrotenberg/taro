@@ -23,6 +23,8 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | Error positions | Compile errors at source lines | Compile errors and `check` diagnostics at source line and column; runtime errors from `taro run` at source lines |
 | Multi-file builds | Per file, `--require-as-include` | `taro build src -o out` |
 | Macros at compile time | Sandboxed compiler environment | `loadstring` in the host, with a fixed set of helpers |
+| Formatter | fnlfmt, a separate tool | `taro fmt`, which re-indents and respaces but keeps line breaks |
+| Editor support | Plugins for Emacs, Vim, VS Code and others | A VS Code extension with a TextMate grammar, in `editors/vscode` |
 
 ## Syntax
 

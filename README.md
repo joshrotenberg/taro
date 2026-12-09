@@ -61,6 +61,7 @@ taro run examples/words.taro                  # compile and run in Lune
 # top = the (3)
 taro repl                                     # interactive session
 taro check examples/words.taro                # strict type check, errors at .taro positions
+taro fmt examples                             # format every .taro file in place
 taro examples/words.taro -o words.luau        # compile to a file
 luau --codegen words.luau
 ```
@@ -116,11 +117,11 @@ See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel,
 
 ## Editor support
 
-[`editors/vscode`](editors/vscode) is a VS Code extension with a TextMate grammar for syntax highlighting, bracket matching and comment toggling. See its README to install it from a checkout.
+[`editors/vscode`](editors/vscode) is a VS Code extension with a TextMate grammar for syntax highlighting, formatting through `taro fmt`, bracket matching and comment toggling. See its README to install it from a checkout. `taro fmt` formats files in place, and `taro fmt -` formats standard input for editors that pipe through a command.
 
 ## Roadmap
 
-Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: a formatter ([#12](https://github.com/joshrotenberg/taro/issues/12)).
+Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues).
 
 ## Contributing
 

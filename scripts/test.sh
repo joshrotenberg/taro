@@ -6,6 +6,7 @@ luau-analyze src/*.luau
 luau tests/unit.luau
 python3 tests/codegen.py
 lune run tests/docs.luau
+lune run tests/format.luau
 if command -v npm >/dev/null 2>&1; then
 	(cd editors/vscode && npm ci --silent && npm test --silent)
 else

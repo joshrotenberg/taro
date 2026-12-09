@@ -1,6 +1,6 @@
 # Taro for VS Code
 
-Syntax highlighting, bracket matching and comment toggling for [Taro](https://github.com/joshrotenberg/taro) `.taro` files.
+Syntax highlighting, formatting, bracket matching and comment toggling for [Taro](https://github.com/joshrotenberg/taro) `.taro` files.
 
 ## Install
 
@@ -20,6 +20,16 @@ The extension is not on the Marketplace yet. Install it from a checkout of the T
   code --install-extension taro-0.1.0.vsix
   ```
 
+## Formatting
+
+Format Document (and format on save, with `editor.formatOnSave`) runs `taro fmt -` on the document. The `taro.command` setting names the command line, as an array; the default is `["taro"]`, an installed release. From a checkout:
+
+```json
+{ "taro.command": ["lune", "run", "/path/to/taro/cli.luau"] }
+```
+
+The command runs in the document's workspace folder. If the document does not parse, the formatter's error, such as `stdin:3:1: unclosed list, expected )`, is shown and the document is left as it is.
+
 ## What it highlights
 
 | Source | Scope |
@@ -38,4 +48,4 @@ The grammar is a TextMate grammar, `syntaxes/taro.tmLanguage.json`, so editors t
 
 ## Tests
 
-`npm ci && npm test` tokenizes example forms with `vscode-textmate`, the engine VS Code uses, and checks their scopes. It also checks that every `.taro` file under `examples/` and `bench/`, and every Taro block in the docs, tokenizes with no invalid token and every bracket closed. `./scripts/test.sh` runs these tests when `npm` is installed.
+`npm ci && npm test` runs the formatter through the repository's `cli.luau`, when `lune` is installed, and tokenizes example forms with `vscode-textmate`, the engine VS Code uses, and checks their scopes. It also checks that every `.taro` file under `examples/` and `bench/`, and every Taro block in the docs, tokenizes with no invalid token and every bracket closed. `./scripts/test.sh` runs these tests when `npm` is installed.

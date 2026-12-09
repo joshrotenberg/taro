@@ -3,6 +3,7 @@ local luau = require("@lune/luau")
 local process = require("@lune/process")
 local stdio = require("@lune/stdio")
 local taro = require("./src/taro")
+local Format = require("./src/format")
 
 -- The release workflow checks that a v* tag matches this.
 local version = "0.1.0"
@@ -14,6 +15,8 @@ Usage:
   taro repl [--native]                          Start an interactive session
   taro build [--native] <src> -o <out>          Compile a file, or every .taro file under a directory
   taro check [--native] <file-or-dir>           Type-check with luau-analyze, reporting .taro positions
+  taro fmt [--check] <file-or-dir>              Format files in place, or list files that need it
+  taro fmt -                                    Format standard input to standard output
   taro --version                                Print the version
 
 From a checkout, `lune run cli.luau` takes the same arguments.
@@ -27,10 +30,11 @@ end
 -- Arguments
 local args = table.clone(process.args)
 local command = "print"
-if args[1] == "build" or args[1] == "check" or args[1] == "run" or args[1] == "repl" then
+if args[1] == "build" or args[1] == "check" or args[1] == "run" or args[1] == "repl" or args[1] == "fmt" then
 	command = table.remove(args, 1) :: string
 end
 local native = false
+local checkOnly = false
 local output: string? = nil
 local given: string? = nil
 -- Arguments after the file of `run` go to the program.
@@ -47,8 +51,12 @@ while i <= #args do
 	elseif arg == "--version" then
 		stdio.write("taro " .. version .. "\n")
 		process.exit(0)
-	elseif arg == "--native" then
+	elseif arg == "--native" and command ~= "fmt" then
 		native = true
+	elseif arg == "--check" and command == "fmt" then
+		checkOnly = true
+	elseif arg == "-" and command == "fmt" and not given then
+		given = arg
 	elseif arg == "-o" and (command == "build" or command == "print") and args[i + 1] and not output then
 		output = args[i + 1]
 		i += 1
@@ -280,6 +288,46 @@ if command == "repl" then
 		end
 	end
 	process.exit(0)
+end
+
+if command == "fmt" then
+	if given == "-" then
+		local source = stdio.readToEnd()
+		stdio.write(attempt(function()
+			return Format.format(source, "stdin")
+		end))
+		process.exit(0)
+	end
+	local root = trim(given :: string)
+	local paths: {string} = {}
+	if fs.isDir(root) then
+		for _, relative in walk(root) do
+			if relative:match("%.taro$") then
+				table.insert(paths, join(root, relative))
+			end
+		end
+	else
+		paths = { root }
+	end
+	-- Format everything before writing, so an unreadable file leaves every file as it was.
+	local changed: {{path: string, code: string}} = {}
+	attempt(function()
+		for _, path in paths do
+			local source = fs.readFile(path)
+			local code = Format.format(source, path)
+			if code ~= source then
+				table.insert(changed, { path = path, code = code })
+			end
+		end
+	end)
+	for _, file in changed do
+		if checkOnly then
+			stdio.write(file.path .. "\n")
+		else
+			fs.writeFile(file.path, file.code)
+		end
+	end
+	process.exit(if checkOnly and #changed > 0 then 1 else 0)
 end
 
 local input = trim(given :: string)
