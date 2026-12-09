@@ -1,0 +1,12 @@
+; A module: the last form is its value, and export-type makes Item usable elsewhere.
+(export-type Item {:name string :price number :count number})
+
+(local M {})
+
+(fn M.new [name: string price: number count: number] -> Item
+  {:name name :price price :count count})
+
+(fn M.total [item: Item] -> number
+  (* item.price item.count))
+
+M

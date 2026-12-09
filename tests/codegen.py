@@ -221,12 +221,63 @@ class CodegenTests(unittest.TestCase):
         result = run("lune", "run", "cli.luau", "check", "--native", source, check=False)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
 
+    def test_multi_file_build_and_check(self):
+        project = self.directory / "project"
+        (project / "shapes").mkdir(parents=True)
+        (project / "lib").mkdir()
+        (project / "lib" / "scale.luau").write_text(
+            '--!strict\nreturn { factor = 2 }\n')
+        # In an init module, "./" names siblings of its directory.
+        (project / "shapes" / "init.taro").write_text(
+            '(export-type Square {:side number})\n'
+            '(local scale (require :./lib/scale))\n'
+            '(fn area [s: Square] -> number (* s.side s.side scale.factor))\n'
+            '{:area area}\n')
+        main = project / "main.taro"
+        main.write_text(
+            '(local shapes (require :./shapes))\n'
+            '(local s: shapes.Square {:side 3})\n'
+            '(print (shapes.area s))\n')
+
+        out = self.directory / "out"
+        result = run("lune", "run", "cli.luau", "build", project, "-o", out)
+        self.assertEqual(result.stderr, f"compiled 2 .taro files to {out}\n")
+        self.assertEqual(sorted(str(p.relative_to(out)) for p in out.rglob("*.luau")),
+                         ["lib/scale.luau", "main.luau", "shapes/init.luau"])
+        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "18\n")
+
+        for target in [project, main]:
+            with self.subTest(target=target.name):
+                result = run("lune", "run", "cli.luau", "check", target, check=False)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+        main.write_text(
+            '(local shapes (require :./shapes))\n'
+            '(local s: shapes.Square {:side "3"})\n'
+            '(print (shapes.area s))\n')
+        result = run("lune", "run", "cli.luau", "check", main, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{main}:2:", result.stderr)
+        self.assertIn("TypeError", result.stderr)
+        self.assertFalse((project / ".taro-check").exists())
+
+        (project / "shapes" / "init.taro").write_text('(print [)\n')
+        broken = self.directory / "broken"
+        result = run("lune", "run", "cli.luau", "build", project, "-o", broken, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("shapes/init.taro:1:9:", result.stderr)
+        self.assertFalse(broken.exists())
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):
                 target = self.compile((ROOT / "examples" / f"{name}.taro").read_text())
                 run("luau-analyze", target)
                 self.assertEqual(run("luau", "--codegen", target).stdout, expected)
+        out = self.directory / "inventory"
+        run("lune", "run", "cli.luau", "check", "examples/inventory")
+        run("lune", "run", "cli.luau", "build", "examples/inventory", "-o", out)
+        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "stock = 35\n")
 
     def test_type_errors(self):
         for program in [

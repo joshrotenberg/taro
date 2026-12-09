@@ -15,7 +15,18 @@ local line, column = taro.locate(map, generatedLine, generatedColumn)
 
 Taro reports syntax and form errors as `file:line:column: message`, with byte columns.
 
-For strict type diagnostics, run `lune run cli.luau check file.taro`. It analyzes the compiled module with `luau-analyze` beside the source file, so relative requires and `.luaurc` settings apply, and rewrites each diagnostic's position to the `.taro` file. Positions resolve to the nearest enclosing form: each statement, call, operator, string, number and table literal is mapped, while a name resolves to the form around it. The exit code is `luau-analyze`'s.
+## Command line
+
+| Command | Effect |
+| --- | --- |
+| `lune run cli.luau file.taro` | Print the compiled module |
+| `lune run cli.luau build src -o out` | Compile each `.taro` file under `src` to the same path under `out`, with a `.luau` extension. Copies `.luau` and `.lua` files, so `out` runs on its own. Skips hidden entries and `out`. Writes nothing if any file fails to compile |
+| `lune run cli.luau build file.taro -o file.luau` | Compile one file |
+| `lune run cli.luau check path` | Type-check a file, or every `.taro` file under a directory, with `luau-analyze` |
+
+Each command takes `--native`. Errors and diagnostics go to stderr.
+
+For strict type diagnostics, run `lune run cli.luau check file.taro`. It compiles the file and every module it reaches through relative requires into a temporary `.taro-check` directory, analyzes the result with `luau-analyze`, removes the directory, and rewrites each diagnostic's position to the `.taro` file. The temporary directory sits in the deepest directory that holds all of those modules, so `.luaurc` files there and above apply. Positions resolve to the nearest enclosing form: each statement, call, operator, string, number and table literal is mapped, while a name resolves to the form around it. The exit code is `luau-analyze`'s.
 
 ## Language
 
@@ -166,6 +177,36 @@ The whole form compiles to one `if`/`elseif` chain with no closures. A guard ref
 Luau refines types through the generated tests, so matching `{:kind :circle}` on a union of tables with singleton `kind` fields narrows the type. In a function with a declared non-optional result type, end with a clause that always matches; otherwise the possible `nil` result is a type error.
 
 Not yet supported: `(or ...)` alternatives within a pattern ([#17](https://github.com/joshrotenberg/taro/issues/17)).
+
+## Modules
+
+A file is a module: its last form is the value that `require` returns. Require another module by the path to its compiled `.luau` file, without the extension, as Luau resolves it:
+
+```taro
+; item.taro
+(export-type Item {:name string :price number})
+(local M {})
+(fn M.total [items: [Item]] -> number
+  (var sum 0)
+  (each [_ i (ipairs items)] (set sum (+ sum i.price)))
+  sum)
+M
+```
+
+```taro
+; main.taro
+(local item (require :./item))
+(local pen: item.Item {:name :pen :price 2})
+(print (item.total [pen]))
+```
+
+| Taro | Luau |
+| --- | --- |
+| `(require :./item)` | `require("./item")` |
+| `(export-type Item {...})` | `export type Item = {...}` |
+| `item.Item`, `(of item.Box number)` | `item.Item`, `item.Box<number>` |
+
+A `require` call compiles without the surrounding parentheses that other calls get, because `luau-analyze` only sees a module's exported types through a bare `require("path")`. The local that holds a module must be a Luau identifier for its types to be named, such as `item.Item`. In an `init.taro` module, `./` names siblings of its directory and `@self/` names files inside it, as with `init.luau`.
 
 ## Types and native code
 
