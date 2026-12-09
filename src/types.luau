@@ -15,12 +15,41 @@ local function typeName(name: string): boolean
 	return identifier(name) and name ~= "typeof"
 end
 
-local function emit(node: Node, path: string): string
+-- `results` allows a type pack such as (values number string), as in a return type.
+local function emit(node: Node, path: string, results: boolean?): string
 	local function fail(at: Node, message: string): never
 		error(("%s:%d:%d: %s"):format(path, at.line, at.column, message), 0)
 	end
 
-	local function visit(at: Node): string
+	local visit: (Node) -> string
+
+	-- A list of types in which the last may be variadic, written ...T.
+	local function pack(items: {Node}, first: number): string
+		local parts: {string} = {}
+		for i = first, #items do
+			local item = items[i]
+			if item.kind == "symbol" and item.value:sub(1, 3) == "..." then
+				if i ~= #items then
+					return fail(item, "only the last type can be variadic")
+				end
+				local rest = table.clone(item)
+				rest.value = item.value:sub(4)
+				table.insert(parts, "..." .. visit(rest))
+			else
+				table.insert(parts, visit(item))
+			end
+		end
+		return table.concat(parts, ", ")
+	end
+
+	local function result(at: Node): string
+		if at.kind == "list" and at.items[1] and at.items[1].kind == "symbol" and at.items[1].value == "values" then
+			return "(" .. pack(at.items, 2) .. ")"
+		end
+		return visit(at)
+	end
+
+	visit = function(at: Node): string
 		local items = at.items
 		if at.kind == "symbol" then
 			local name = at.value
@@ -77,10 +106,7 @@ local function emit(node: Node, path: string): string
 			if #items ~= 3 or items[2].kind ~= "vector" then
 				return fail(at, "function type expects (-> [arguments] result)")
 			end
-			for _, arg in items[2].items do
-				table.insert(parts, visit(arg))
-			end
-			return "((" .. table.concat(parts, ", ") .. ") -> " .. visit(items[3]) .. ")"
+			return "((" .. pack(items[2].items, 1) .. ") -> " .. result(items[3]) .. ")"
 		elseif head.value == "|" or head.value == "&" then
 			if #items < 3 then
 				return fail(at, "expected two or more member types")
@@ -94,11 +120,13 @@ local function emit(node: Node, path: string): string
 				table.insert(parts, visit(items[i]))
 			end
 			return items[2].value .. "<" .. table.concat(parts, ", ") .. ">"
+		elseif head.value == "values" then
+			return fail(at, "a type pack (values ...) is only allowed as a result type")
 		end
 		return fail(at, "invalid type form " .. head.value)
 	end
 
-	return visit(node)
+	return if results then result(node) else visit(node)
 end
 
 return { emit = emit, identifier = identifier, typeName = typeName }

@@ -117,6 +117,23 @@ class CodegenTests(unittest.TestCase):
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["n", "3", "6"])
 
+    def test_multiple_values(self):
+        target = self.compile("""
+            (fn @native divmod [a: number b: number] -> (values number number)
+              (values (// a b) (% a b)))
+            (fn safe-div [a: number b: number] -> (values boolean number)
+              (if (= b 0) (values false 0) (values true (/ a b))))
+            (fn wrap [a: number b: number] -> (values number number) (divmod a b))
+            (local (q: number r) (wrap 17 5))
+            (var (ok n) (safe-div 1 0))
+            (set (ok n) (safe-div 9 3))
+            (print q r ok n)
+        """)
+        code = target.read_text()
+        self.assertIn("local function divmod(a: number, b: number): (number, number)", code)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["3", "2", "true", "3"])
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):
@@ -132,6 +149,8 @@ class CodegenTests(unittest.TestCase):
             '(var n: number 0) (set n "wrong") n',
             '(each [i: string x (ipairs [1 2])] (print i x))',
             '(fn total [...: number] (select "#" ...)) (total 1 "wrong")',
+            '(fn f [] -> (values number string) (values 1 2)) (f)',
+            '(fn f [] -> (values number number) (values 1 2)) (local (a: string b) (f)) a',
         ]:
             with self.subTest(program=program):
                 target = self.compile(program)

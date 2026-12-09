@@ -55,7 +55,7 @@ The last expression of a file or function supplies its return value. Loops and `
 
 Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern with a separate colon: `(fn len [{: x : y}: Point] ...)`. A pattern compiles to a temporary local followed by one `local` per name, so it adds no function calls.
 
-Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, is wrapped in a function call. Calls produce a single value. Numbers use decimal notation, including exponents. A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
+Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, is wrapped in a function call. A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Numbers use decimal notation, including exponents. A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
 
 ## Varargs
 
@@ -71,7 +71,28 @@ A function whose last parameter is `...` receives any further arguments. Annotat
 
 `...` is available at the top level of a module, where it holds the module's arguments, and in functions that declare it. Using it anywhere else is a compile error, including in a nested function that does not declare its own `...`. A statement form inside an expression keeps `...` working by forwarding it: `(function(...) ... end)(...)`.
 
-A call still produces one value, so `(select 2 ...)` yields only the second argument. Use `[...]` with destructuring or `table.unpack` to work with the rest.
+A call used as an argument still produces one value, so `(g (select 2 ...))` passes only the second argument. Bind the results instead, `(local (b c) (select 2 ...))`, or use `[...]` with destructuring.
+
+## Multiple values
+
+| Taro | Luau |
+| --- | --- |
+| `(values a b)` in tail position | `return a, b` |
+| `(values)` in tail position | `return` |
+| `(f x)` in tail position | `return f(x)`, with every result |
+| `(local (q r) (divmod 7 2))` | `local q, r = divmod(7, 2)` |
+| `(let [(ok err) (pcall f)] ...)`, `(var (a b) ...)` | The same, in `let` or as mutable names |
+| `(set (a b) (values b a))` | `a, b = b, a` |
+| `(local (_ second) (f))` | `_` takes a position without binding it |
+| `(local (ok [x y]: [number]) (pcall f))` | Items can be patterns and take types |
+
+The value of a multiple binding or `set` can be a call, `...`, or `(values ...)`. As in Luau, only the last expression in `(values ...)` contributes more than one value. Missing values are `nil`; extra values are dropped.
+
+Only a call directly in tail position keeps every result. A tail `if` or `when` whose branches are all plain expressions compiles to one Luau `if` expression, which yields one value; write `(values ...)` in a branch, or bind the results first, to return several.
+
+Anywhere else, `(values x)` with one value is just `x`, and `(values a b)` is a compile error. A call that is an argument, a table element or an operand produces one value. `values` is reserved and cannot be a local name.
+
+Declare several results with a type pack: `(fn divmod [a: number b: number] -> (values number number) ...)` gives `: (number, number)`. The last type in a pack or in a function type's arguments can be variadic: `(-> [number ...string] (values ...number))` gives `((number, ...string) -> (...number))`.
 
 ## Types and native code
 
@@ -99,4 +120,4 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 
 ## Not yet supported
 
-User-defined macros and multi-value returns. See the open issues.
+User-defined macros. See the open issues.

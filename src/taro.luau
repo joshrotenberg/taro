@@ -16,7 +16,7 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each native type-alias not # . :: -> :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each values native type-alias not # . :: -> :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -62,6 +62,8 @@ local function simple(node: Node): boolean
 	local op = head.value
 	if blockForms[op] or op == "local" or op == "var" or op == "type-alias" then
 		return false
+	elseif op == "values" then
+		return #node.items == 2
 	elseif op == "fn" then
 		local name = node.items[if token(node.items[2], "@native") then 3 else 2]
 		return not (name and name.kind == "symbol")
@@ -389,7 +391,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 			if not items[start + 1] then
 				fail(items[start], "expected a return type after '->'")
 			end
-			resultType = ": " .. Types.emit(items[start + 1], path)
+			resultType = ": " .. Types.emit(items[start + 1], path, true)
 			start += 2
 		end
 		local prefix = if native then "@native " else ""
@@ -478,6 +480,48 @@ local function compile(source: string, filename: string?, options: Options?): st
 		return if isCall(node) then call(node, env) else emit(node, env)
 	end
 
+	-- Every value of an expression: (values a b) gives "a, b", a call keeps all its results.
+	local function multiValue(node: Node, env: Env): string
+		if not isForm(node, "values") then
+			return rawExpression(node, env)
+		end
+		local parts: {string} = {}
+		for i = 2, #node.items do
+			-- As in Luau, only the last expression contributes more than one value.
+			table.insert(parts, if i == #node.items then rawExpression(node.items[i], env) else emit(node.items[i], env))
+		end
+		return table.concat(parts, ", ")
+	end
+
+	-- Bind (a b ...) to every value of `value`. Items may be names, `_` or patterns.
+	local function multiBind(list: Node, value: string, env: Env, mutable: boolean, lines: {string})
+		if #list.items == 0 or value == "" then
+			fail(list, "expected names and a value to bind")
+		end
+		local names: {string}, prelude: {string}, seen: {[string]: boolean} = {}, {}, {}
+		local i = 1
+		while i <= #list.items do
+			local entry, annotation, nextIndex = bindingEntry(list.items, i)
+			local target: string
+			if entry.kind == "vector" or entry.kind == "map" then
+				target = temporary()
+				destructureFields(entry, target, env, mutable, prelude, seen)
+			elseif token(entry, "_") then
+				target = "_"
+			else
+				target = bind(entry, env, mutable)
+				if seen[target] then
+					fail(entry, "duplicate binding " .. entry.value)
+				end
+				seen[target] = true
+			end
+			table.insert(names, target .. annotation)
+			i = nextIndex
+		end
+		table.insert(lines, "local " .. table.concat(names, ", ") .. " = " .. value)
+		table.move(prelude, 1, #prelude, #lines + 1, lines)
+	end
+
 	local function scopedBody(node: Node, env: Env, tail: boolean): string
 		local scope = table.clone(env)
 		if isForm(node, "do") then
@@ -495,8 +539,11 @@ local function compile(source: string, filename: string?, options: Options?): st
 			if not bindings.items[valueAt] then
 				return fail(node, "let expects a value for each binding")
 			end
-			local value = emit(bindings.items[valueAt], scope)
-			destructure(pattern, value, annotation, scope, false, lines, {}, false)
+			if pattern.kind == "list" then
+				multiBind(pattern, multiValue(bindings.items[valueAt], scope), scope, false, lines)
+			else
+				destructure(pattern, emit(bindings.items[valueAt], scope), annotation, scope, false, lines, {}, false)
+			end
 			i = valueAt + 1
 		end
 		local rest = body(node.items, 3, scope, tail)
@@ -546,32 +593,48 @@ local function compile(source: string, filename: string?, options: Options?): st
 		return if tail and not items[i] then code .. "\nreturn nil" else code
 	end
 
+	local function setTarget(target: Node, env: Env): string
+		if target.kind == "symbol" and (target.value:sub(1, 1) == ":" or literals[target.value] or target.value == "...") then
+			return fail(target, "set expects a var, a field or a (. table key) target")
+		elseif target.kind == "symbol" and not target.value:find(".", 1, true) then
+			local binding = env[target.value]
+			if not binding then
+				return fail(target, "cannot set unbound name " .. target.value)
+			elseif not binding.mutable then
+				return fail(target, "cannot set " .. target.value .. "; declare it with var")
+			end
+			return binding.target
+		elseif target.kind == "symbol" then
+			return symbol(target, env)
+		elseif isForm(target, ".") then
+			return emit(target, env)
+		end
+		return fail(target, "set expects a var, a field or a (. table key) target")
+	end
+
 	local function setStatement(node: Node, env: Env): string
 		local items = node.items
 		if #items ~= 3 then
 			fail(node, "set expects a target and a value")
 		end
 		local target = items[2]
-		local value = emit(items[3], env)
-		local lhs: string
-		if target.kind == "symbol" and (target.value:sub(1, 1) == ":" or literals[target.value] or target.value == "...") then
-			return fail(target, "set expects a var, a field or a (. table key) target")
-		elseif target.kind == "symbol" and not target.value:find(".", 1, true) then
-			local binding = env[target.value]
-			if not binding then
-				fail(target, "cannot set unbound name " .. target.value)
-			elseif not binding.mutable then
-				fail(target, "cannot set " .. target.value .. "; declare it with var")
+		-- (set (a b) (f)) assigns every result; (set (. t k) v) is a single indexed target.
+		if target.kind == "list" and not isForm(target, ".") then
+			if #target.items == 0 then
+				fail(target, "set expects targets in (a b ...)")
 			end
-			lhs = binding.target
-		elseif target.kind == "symbol" then
-			lhs = symbol(target, env)
-		elseif isForm(target, ".") then
-			lhs = emit(target, env)
-		else
-			return fail(target, "set expects a var, a field or a (. table key) target")
+			local value = multiValue(items[3], env)
+			if value == "" then
+				fail(items[3], "set expects at least one value")
+			end
+			local targets: {string} = {}
+			for _, item in target.items do
+				table.insert(targets, setTarget(item, env))
+			end
+			return statementText(table.concat(targets, ", ") .. " = " .. value)
 		end
-		return statementText(lhs .. " = " .. value)
+		local value = emit(items[3], env)
+		return statementText(setTarget(target, env) .. " = " .. value)
 	end
 
 	local function loopSpec(node: Node, name: string): Node
@@ -685,9 +748,12 @@ local function compile(source: string, filename: string?, options: Options?): st
 			if valueAt ~= #node.items then
 				fail(node, op .. " expects exactly one value")
 			end
-			local value = emit(node.items[valueAt], env)
 			local lines: {string} = {}
-			destructure(pattern, value, annotation, env, op == "var", lines, {}, false)
+			if pattern.kind == "list" then
+				multiBind(pattern, multiValue(node.items[valueAt], env), env, op == "var", lines)
+			else
+				destructure(pattern, emit(node.items[valueAt], env), annotation, env, op == "var", lines, {}, false)
+			end
 			return finish(table.concat(lines, "\n"), "nil")
 		elseif declared then
 			local code, value = fnStatement(node, declared, env)
@@ -722,8 +788,12 @@ local function compile(source: string, filename: string?, options: Options?): st
 			return finish(setStatement(node, env), "nil")
 		elseif op == "->" then
 			return statement(threaded(node), env, tail)
+		elseif tail and isForm(node, "values") then
+			local values = multiValue(node, env)
+			return if values == "" then "return" else "return " .. values
 		elseif tail then
-			return "return " .. emit(node, env)
+			-- A call in tail position returns all of its results.
+			return "return " .. (if isCall(node) then call(node, env) else emit(node, env))
 		elseif isCall(node) then
 			return statementText(call(node, env))
 		end
@@ -784,6 +854,11 @@ local function compile(source: string, filename: string?, options: Options?): st
 				result ..= "[" .. emit(items[i], env) .. "]"
 			end
 			return result
+		elseif op == "values" then
+			if #items ~= 2 then
+				fail(node, "values with other than one value must be in tail position or bound with (local (a b) ...)")
+			end
+			return emit(items[2], env)
 		elseif op == "local" or op == "var" or op == "type-alias" then
 			fail(node, op .. " requires a body position")
 		elseif op == "native" then
