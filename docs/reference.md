@@ -133,12 +133,15 @@ Evaluation order is kept:
 - Operands to the left of a hoisted one are saved to temporaries first, unless they are literals, names other than `var`s, or anonymous functions.
 - A later operand of `and` or `or` runs inside an `if` that tests the operands before it.
 - A later condition of `if` runs in an `else` branch, and a `while` condition with statements becomes `while true do ... if not cond then break end ... end`.
+- `set` evaluates the tables and keys of its targets before its value.
 
-The one exception is a `case` or `match` guard containing a statement form, which compiles to an immediately called function. `break` and `continue` inside an expression are still a compile error.
+The one exception is a `case` or `match` guard containing a statement form, which compiles to an immediately called function that yields one value. `break` and `continue` inside an expression are still a compile error.
 
 ## Varargs
 
 A function whose last parameter is `...` receives any further arguments. Annotate them with `...: Type`.
+
+`_` can repeat among the parameters of a function and the bindings of `each`. A local named `type` or `table` compiles to an encoded Luau name, so generated pattern tests and rest patterns still reach the global functions.
 
 | Taro | Luau | Values |
 | --- | --- | --- |

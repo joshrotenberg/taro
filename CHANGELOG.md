@@ -11,6 +11,19 @@
 - `require` calls compile without surrounding parentheses, so `luau-analyze` sees exported types.
 - `values`, `case`, `match`, `break`, `continue`, `export-type`, `macro`, `import-macros`, `quote`, `quasiquote`, `unquote` and `unquote-splicing` are reserved forms and can no longer be used as local names.
 
+### Fixed
+
+Bugs found by replaying fixes from Fennel's history against Taro:
+
+- A statement that starts with `(`, such as `((fn [] ...))` or `(: "x" :upper)`, no longer produces invalid Luau when it is the first statement of a file or block.
+- A nested pattern after `&` in `case` and `match`, such as `[a & [b c]]`, no longer produces invalid Luau.
+- A local named `type` or `table` no longer breaks generated pattern tests and rest patterns.
+- `_` can repeat in function parameters and `each` bindings.
+- A statement form in a `case` guard yields one value, as it does elsewhere.
+- `set` evaluates its targets' tables and keys before a value that hoists statements.
+- `and` and `or` with hoisted operands assign the result from the tested value, so `luau-analyze` refines its type.
+- A macro that puts strings, numbers or booleans into a form's items no longer crashes the compiler; other values are a compile error at the call.
+
 ### Added
 
 - Command line: `-o file.luau` writes the compiled module, `run file.taro args...` compiles and runs a program and its `.taro` modules in Lune, `repl` starts an interactive session, and `--version` prints the version. The compiler option `repl` keeps top-level names and macros between entries. ([#11](https://github.com/joshrotenberg/taro/issues/11))
