@@ -64,6 +64,7 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 | `(while test body ...)` | Loop while `test` is truthy |
 | `(for [i 1 10 2] body ...)` | Numeric loop with an optional step |
 | `(each [k v (pairs t)] body ...)` | Generic loop. The last item is the iterator; a plain table uses Luau's generalized iteration |
+| `(each [(k v) (pairs t)] body ...)` | The same loop, with the names in parentheses as in Fennel. Also in `icollect`, `collect` and `accumulate` |
 | `(break)`, `(continue)` | Leave the loop, or skip to its next iteration |
 | `(for [i 1 10 &until (> i n)] ...)`, `(each [k v t &until done] ...)` | Stop the loop before the body when the condition is truthy |
 | `[10 20]`, `{:name "Taro"}` | One-based arrays and tables, with `:name` denoting the string `"name"`. A string key that is a Luau identifier compiles to `{name = "Taro"}`, others to `{["full name"] = "Taro"}` |

@@ -1689,6 +1689,17 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	local function eachStatement(node: Node, env: Env, inner: ((Env) -> string)?): string
 		local name = node.items[1].value
 		local spec, condition = loopSpec(node, name)
+		local first = spec.items[1]
+		if #spec.items == 2 and first.kind == "list" then
+			-- Fennel's `[(k v) iterator]` is `[k v iterator]`.
+			if #first.items == 0 then
+				fail(first, name .. " expects names in its binding list")
+			end
+			local iterator = spec.items[2]
+			spec = table.clone(spec)
+			spec.items = table.move(first.items, 1, #first.items, 1, {})
+			table.insert(spec.items, iterator)
+		end
 		local count = #spec.items
 		local entries: {{name: Node, annotation: string}} = {}
 		local i = 1

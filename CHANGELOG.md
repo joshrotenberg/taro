@@ -35,6 +35,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 
 ### Added
 
+- Loop bindings can be wrapped in parentheses, as in Fennel: `(each [(k v) (pairs t)] ...)`, also in `icollect`, `collect` and `accumulate`. ([#76](https://github.com/joshrotenberg/taro/issues/76))
 - `macrodebug` takes Fennel's optional second argument: `(macrodebug form true)` gives the expansion as a string, and `(macrodebug form false)` prints it. `(macrodebug form)` still gives the string. ([#74](https://github.com/joshrotenberg/taro/issues/74))
 - Number literals `.inf`, `-.inf` and `.nan` for infinity and NaN, as in Fennel. Macros can return these values, and `view` prints them with the same names. ([#73](https://github.com/joshrotenberg/taro/issues/73))
 - Fennel's `import-macros` bindings: `(import-macros {: unless :swap! swap} :./control)` imports only the named macros, optionally renamed, `(import-macros c :./control)` makes `(c.unless ...)` expand, and one form can take several binding and path pairs. ([#72](https://github.com/joshrotenberg/taro/issues/72))

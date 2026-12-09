@@ -67,7 +67,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | `(let [x 1] ...)` | Same | |
 | `(local x 1)`, `(var x 1)` | Same | Bindings take types: `(local x: number 1)` |
 | `(local (a b) (f))` | Same | |
-| `(each [(k v) (pairs t)] ...)`, parenthesized loop bindings | No | `(each [k v (pairs t)] ...)` |
+| `(each [(k v) (pairs t)] ...)`, parenthesized loop bindings | Same | Also in `icollect`, `collect` and `accumulate` |
 | Sequential destructuring, `&` rest, `&as` | Same | |
 | Table destructuring `{: x :key y}` | Same | |
 | `(set x v)`, `(set t.k v)`, `(set (. t k) v)` | Same | |
