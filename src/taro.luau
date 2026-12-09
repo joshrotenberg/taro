@@ -241,6 +241,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 	local emit: (Node, Env) -> string
 	local statement: (Node, Env, Tail) -> string
+	-- Readable Luau names for names that are not Luau identifiers, such as make_xs for
+	-- make-xs. Filled from the whole module before it compiles; see `readableNames`.
+	local readable: {[string]: string} = {}
 
 	local function fail(node: Node, message: string): never
 		error(("%s:%d:%d: %s"):format(path, node.line, node.column, message), 0)
@@ -326,6 +329,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local target = name
 		if node.gensym then
 			target = name -- gensym makes a unique identifier
+		elseif readable[name] and not (repl and env == top) then
+			-- REPL fields persist between entries, which one module's scan cannot see.
+			target = readable[name]
 		elseif not isIdentifier(name) or name:sub(1, 7) == "__taro_" or name == "type" or name == "table" then
 			target = "__taro_" .. name:gsub(".", function(ch)
 				return ("%02x"):format(string.byte(ch))
@@ -2459,6 +2465,43 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 		if i == #forms and #expanded > 0 then
 			table.insert(expanded, rename(node.items[1], "nil"))
+		end
+	end
+	-- Give each name with `-`, `?` or `!` a readable Luau name: `-` becomes `_`, `?` becomes
+	-- `_p` and `!` becomes `_bang`. A name keeps the encoded form when its readable name
+	-- appears anywhere in the module as a symbol, such as my_value beside my-value, or
+	-- when another name has the same readable name, such as a-p beside a?. So a readable
+	-- name can never refer to, or shadow, a name the module writes.
+	do
+		local written: {[string]: boolean} = {}
+		local function scan(node: Node)
+			if node.kind == "symbol" and node.value:sub(1, 1) ~= ":" then
+				local first = node.value:match("^[^.:]+")
+				if first then
+					written[first] = true
+				end
+			end
+			for _, item in node.items do
+				scan(item)
+			end
+		end
+		for _, node in expanded do
+			scan(node)
+		end
+		local claims: {[string]: {string}} = {}
+		for name in written do
+			if not isIdentifier(name) and name:match("^[A-Za-z_][A-Za-z_0-9?!%-]*$") then
+				local candidate = name:gsub("%-", "_"):gsub("%?", "_p"):gsub("!", "_bang")
+				if isIdentifier(candidate) and candidate:sub(1, 6) ~= "__taro" and not written[candidate] then
+					claims[candidate] = claims[candidate] or {}
+					table.insert(claims[candidate], name)
+				end
+			end
+		end
+		for candidate, names in claims do
+			if #names == 1 then
+				readable[names[1]] = candidate
+			end
 		end
 	end
 	local header = if native then "--!strict\n--!native\n" else "--!strict\n"

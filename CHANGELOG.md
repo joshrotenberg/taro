@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Local names with `-`, `?` and `!` compile to readable Luau names, such as `make_xs` for `make-xs`, `empty_p` for `empty?` and `go_bang` for `go!`, instead of hex-encoded names. A name keeps the encoded form when its readable name is also written in the module. ([#39](https://github.com/joshrotenberg/taro/issues/39))
 - A statement form inside an expression, such as `(+ 1 (do ... x))`, compiles to statements hoisted before the enclosing statement and a temporary instead of an immediately called function. Evaluation order and `and`/`or` short-circuiting are kept. ([#9](https://github.com/joshrotenberg/taro/issues/9))
 - A call in tail position now returns all of its results (`return f(x)` instead of `return (f(x))`), so functions can pass on multiple values.
 - `` ` ``, `,` and `'` end a symbol and start a quoted form.
