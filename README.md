@@ -56,7 +56,7 @@ luau --codegen words.luau
 
 ## Language
 
-Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `when`, `do`, `while`, `for`, `each`, method calls, threading with `->`, and destructuring. See the [language reference](docs/reference.md) for every form and type.
+Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `when`, `do`, `while`, `for`, `each`, method calls, threading with `->`, destructuring and varargs. See the [language reference](docs/reference.md) for every form and type.
 
 | Taro | Luau |
 | --- | --- |
@@ -72,7 +72,7 @@ Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). The [
 
 | Issue | Topic |
 | --- | --- |
-| [#2](https://github.com/joshrotenberg/taro/issues/2), [#3](https://github.com/joshrotenberg/taro/issues/3) | Varargs and multiple return values |
+| [#3](https://github.com/joshrotenberg/taro/issues/3) | Multiple return values |
 | [#4](https://github.com/joshrotenberg/taro/issues/4) | `match` / `case` |
 | [#6](https://github.com/joshrotenberg/taro/issues/6), [#7](https://github.com/joshrotenberg/taro/issues/7) | Complete number and string literals |
 | [#8](https://github.com/joshrotenberg/taro/issues/8) | Type errors at `.taro` source locations |

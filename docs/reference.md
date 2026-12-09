@@ -17,6 +17,7 @@ Taro reports syntax and form errors as `file:line:column: message`, with byte co
 | --- | --- |
 | `(fn f [x: number] (+ x 1))` | Local recursive function with an optional Luau type name on the parameter |
 | `(fn [x] (+ x 1))` | Anonymous function |
+| `(fn f [a ...] (g ...))` | Variable arguments. `...` must be the last parameter |
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
 | `(var x value)` | Bind a mutable name. Only `var` names can be targets of `set` |
 | `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set |
@@ -56,6 +57,22 @@ Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern
 
 Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, is wrapped in a function call. Calls produce a single value. Numbers use decimal notation, including exponents. A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
 
+## Varargs
+
+A function whose last parameter is `...` receives any further arguments. Annotate them with `...: Type`.
+
+| Taro | Luau | Values |
+| --- | --- | --- |
+| `(g a ...)` | `g(a, ...)` | All of them, as the last argument |
+| `[...]` | `{...}` | All of them, as the last element |
+| `...` in tail position | `return ...` | All of them |
+| `(select "#" ...)` | `select("#", ...)` | The count |
+| `(+ ... 1)` | `(... + 1)` | The first one |
+
+`...` is available at the top level of a module, where it holds the module's arguments, and in functions that declare it. Using it anywhere else is a compile error, including in a nested function that does not declare its own `...`. A statement form inside an expression keeps `...` working by forwarding it: `(function(...) ... end)(...)`.
+
+A call still produces one value, so `(select 2 ...)` yields only the second argument. Use `[...]` with destructuring or `table.unpack` to work with the rest.
+
 ## Types and native code
 
 ```taro
@@ -82,4 +99,4 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 
 ## Not yet supported
 
-User-defined macros, varargs and multi-value returns. See the open issues.
+User-defined macros and multi-value returns. See the open issues.

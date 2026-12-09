@@ -103,6 +103,20 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["1", "2", "5", "6", "25", "12", "1", "2"])
 
+    def test_varargs(self):
+        target = self.compile("""
+            (fn @native total [...: number] -> number
+              (var sum 0)
+              (each [_ x (ipairs [...])] (set sum (+ sum x)))
+              sum)
+            (fn log [label: string ...: number] (print label (select "#" ...) (total ...)))
+            (log "n" 1 2 3)
+        """)
+        code = target.read_text()
+        self.assertNotIn("function()", code)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["n", "3", "6"])
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):
@@ -117,6 +131,7 @@ class CodegenTests(unittest.TestCase):
             '(fn square [x: number] -> number (* x x)) (square "wrong")',
             '(var n: number 0) (set n "wrong") n',
             '(each [i: string x (ipairs [1 2])] (print i x))',
+            '(fn total [...: number] (select "#" ...)) (total 1 "wrong")',
         ]:
             with self.subTest(program=program):
                 target = self.compile(program)

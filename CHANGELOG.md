@@ -4,6 +4,7 @@
 
 ### Added
 
+- Varargs: `...` as the last parameter, with an optional type (`...: number`), usable in calls, tables and tail position. Wrapper closures forward `...`. ([#2](https://github.com/joshrotenberg/taro/issues/2))
 - Destructuring in `let`, `local`, `var`, function parameters and `each`: `[a b & rest &as all]`, `{:key name : shorthand &as whole}`, nested, with type annotations.
 - `var` and `set` for mutable locals and table fields.
 - `while`, numeric `for`, `each`, `when`, and multi-clause `if`.
