@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- A call in tail position now returns all of its results (`return f(x)` instead of `return (f(x))`), so functions can pass on multiple values.
+- `values` is a reserved form and can no longer be used as a local name.
+
 ### Added
 
+- Multiple values: `(values a b)`, multiple bindings `(local (a b) ...)` in `local`, `let` and `var`, `(set (a b) ...)`, and result type packs `-> (values number string)` with variadic `...T`. ([#3](https://github.com/joshrotenberg/taro/issues/3))
 - Varargs: `...` as the last parameter, with an optional type (`...: number`), usable in calls, tables and tail position. Wrapper closures forward `...`. ([#2](https://github.com/joshrotenberg/taro/issues/2))
 - Destructuring in `let`, `local`, `var`, function parameters and `each`: `[a b & rest &as all]`, `{:key name : shorthand &as whole}`, nested, with type annotations.
 - `var` and `set` for mutable locals and table fields.

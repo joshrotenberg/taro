@@ -7,6 +7,6 @@
       (+ n (triangular (- n 1)))))
 
 (let [config: Series {:label :total :values [2 4 6]}
-      values config.values
-      result (-> (. values 3) triangular)]
+      nums config.values
+      result (-> (. nums 3) triangular)]
   (print (string.format "%s = %d" config.label result)))
