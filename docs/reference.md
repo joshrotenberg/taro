@@ -163,6 +163,7 @@ Declare several results with a type pack: `(fn divmod [a: number b: number] -> (
 | `(= y)` | A value equal to the expression `y` | |
 | `(where pattern guard ...)` | `pattern`, when every guard is truthy. Guards can use the pattern's names | The pattern's names |
 | `(ok value)` | At the top of a clause, matches several values, such as the results of `pcall` | Per value |
+| `(or p1 p2 ...)` | Any alternative, tried in order. Every alternative must bind the same names | The names inside |
 
 `match` is the same as `case`, except that a name already bound as a local compares against that local instead of binding a new one: `(match x y :same _ :other)` tests `x == y`.
 
@@ -176,7 +177,14 @@ The whole form compiles to one `if`/`elseif` chain with no closures. A guard ref
 
 Luau refines types through the generated tests, so matching `{:kind :circle}` on a union of tables with singleton `kind` fields narrows the type. In a function with a declared non-optional result type, end with a clause that always matches; otherwise the possible `nil` result is a type error.
 
-Not yet supported: `(or ...)` alternatives within a pattern ([#17](https://github.com/joshrotenberg/taro/issues/17)).
+An `or` whose alternatives bind no names compiles to one test, `(x == "a" or x == "b")`. When they bind names, which come from a different place in each alternative, the clause compiles to one `elseif` branch per alternative, each repeating the guards and body:
+
+```clojure
+(case result
+  (where (or [:ok v] [:done v]) (> v 0)) v
+  (or (false _) (nil _)) :failed
+  _ nil)
+```
 
 ## Modules
 

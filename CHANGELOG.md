@@ -11,6 +11,7 @@
 
 ### Added
 
+- `(or ...)` alternatives in `case` and `match` patterns, at any depth. ([#17](https://github.com/joshrotenberg/taro/issues/17))
 - Modules: `lune run cli.luau build src -o out` compiles a directory tree, `check` accepts a directory and follows relative requires, `(export-type Name T)` emits `export type`, and type names can be qualified by a module local, such as `item.Item`. ([#10](https://github.com/joshrotenberg/taro/issues/10))
 - Loop control: `(break)`, `(continue)` and `&until cond` in `for` and `each` binding vectors. ([#13](https://github.com/joshrotenberg/taro/issues/13))
 - `lune run cli.luau check file.taro` reports `luau-analyze` diagnostics at `.taro` lines and columns. The compiler API adds `compileWithMap` and `locate`. ([#8](https://github.com/joshrotenberg/taro/issues/8))
