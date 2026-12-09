@@ -11,6 +11,12 @@ rokit install
 ./scripts/test.sh
 ```
 
+To check commit messages as you commit, enable the repository's hooks:
+
+```sh
+git config core.hooksPath .githooks
+```
+
 ## Layout
 
 | Path | Contents |
@@ -27,6 +33,7 @@ rokit install
 | `tests/format.luau` | Formatter cases, and checks that examples are formatted, run with `lune` |
 | `tests/docs.luau` | Examples in `docs/reference.md`, `docs/fennel.md` and `README.md`, run with `lune` |
 | `scripts/test.sh` | Runs every check that CI runs |
+| `.githooks/commit-msg` | Optional hook that rejects commit subjects that are not Conventional Commits; `tests/commit-msg.sh` tests it |
 | `examples/` | Example programs, compiled and run by the codegen tests |
 | `docs/reference.md` | Language reference |
 | `docs/fennel.md` | Form-by-form comparison with [Fennel](https://fennel-lang.org) |
@@ -42,8 +49,42 @@ rokit install
 - Format changed `.taro` files with `lune run cli.luau fmt <path>`. `tests/format.luau` fails on an unformatted file under `examples/` or `bench/`.
 - Generated code must pass `luau-analyze` in `--!strict` mode.
 - Update `docs/reference.md`. Do not edit `CHANGELOG.md`; release-please writes it from PR titles.
-- Title the PR as a [Conventional Commit](https://www.conventionalcommits.org): `feat: pick-values`, `fix: ...`, `docs: ...`, or `feat!: ...` for a breaking change. PRs are squash-merged, so the title becomes the commit message, and a check enforces the format. Put a line such as "Closes #123" in the PR body.
+- Title the PR and write each commit as a Conventional Commit; see [Commit messages](#commit-messages). Put a line such as "Closes #123" in the PR body.
 - `./scripts/test.sh` must pass. CI runs the same script.
+
+## Commit messages
+
+Commits and PR titles follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, where the scope is optional.
+
+```text
+feat(compiler): add pick-values
+fix(fmt): keep comments after the last form
+docs: link Luau on first use
+feat(macros)!: drop the one-argument import-macros form
+```
+
+| Type | For | In the changelog |
+| --- | --- | --- |
+| `feat` | A new form, option or command | Features |
+| `fix` | A bug fix | Bug Fixes |
+| `perf` | Faster generated code or a faster compiler | Performance |
+| `revert` | Undoing an earlier commit | Reverts |
+| `refactor`, `docs`, `test`, `ci`, `build`, `chore` | Changes that do not change behavior | Hidden |
+
+| Scope | Area |
+| --- | --- |
+| `reader` | `src/reader.luau` |
+| `compiler` | `src/taro.luau` |
+| `macros` | `src/macros.luau` and macro forms |
+| `types` | `src/types.luau` and type syntax |
+| `fmt` | `src/format.luau` and `taro fmt` |
+| `cli`, `repl` | `cli.luau` |
+| `vscode` | `editors/vscode/` |
+| `docs`, `bench`, `ci`, `release` | Documentation, benchmarks, workflows, release tooling |
+
+- A `!` before the `:`, or a `BREAKING CHANGE:` footer, marks a breaking change. Before 1.0 it bumps the minor version.
+- PRs are squash-merged, so the PR title becomes the commit on main that release-please reads. The `pr-title` check enforces the format. The commits on a branch are not checked in CI, but write them the same way. `.githooks/commit-msg` checks them locally once enabled (see [Setup](#setup)).
+- The types and scopes are listed in both `.githooks/commit-msg` and `.github/workflows/pr-title.yml`. `tests/commit-msg.sh` fails if the two lists differ.
 
 ## Releases
 

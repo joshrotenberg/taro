@@ -1,0 +1,32 @@
+#!/usr/bin/env sh
+# Rejects a commit whose subject is not a Conventional Commit, such as
+# "feat(compiler): add pick-values" or "fix!: ...". Enable it with
+#   git config core.hooksPath .githooks
+# The types and scopes must match .github/workflows/pr-title.yml; tests/commit-msg.sh checks.
+TYPES="feat fix perf refactor docs test ci build chore revert"
+SCOPES="reader compiler macros types fmt cli repl vscode docs bench ci release"
+
+subject=$(sed -n '/^[^#]/{p;q;}' "$1")
+case "$subject" in
+	# Merges, git's own reverts and autosquash commits keep git's wording.
+	"Merge "* | "Revert \""* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;;
+esac
+
+types=$(echo "$TYPES" | tr ' ' '|')
+scopes=$(echo "$SCOPES" | tr ' ' '|')
+if echo "$subject" | grep -Eq "^($types)(\(($scopes)\))?!?: [^ ].*$"; then
+	exit 0
+fi
+
+cat >&2 <<MSG
+commit-msg: the subject is not a Conventional Commit:
+
+  $subject
+
+Write "type(scope): summary" or "type: summary", with "!" before ":" for a
+breaking change.
+  types:  $TYPES
+  scopes: $SCOPES
+See "Commit messages" in CONTRIBUTING.md.
+MSG
+exit 1
