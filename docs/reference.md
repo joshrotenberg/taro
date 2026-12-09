@@ -209,7 +209,22 @@ The one exception is a `case` or `match` guard containing a statement form, whic
 | `(accumulate [sum 0 _ v (ipairs xs)] (+ sum v))` | The accumulator after the body has replaced it on each step |
 | `(faccumulate [n 1 i 1 5] (* n i))` | The same over a numeric range |
 
-The binding vector is the one `each` or `for` takes, with `&until cond` to stop early. `icollect`, `fcollect` and `collect` take `&into table` to add to an existing table. Each form has one body form (`collect` may have two, the key and the value); wrap several in `do`. A `collect` body can be a statement form whose branches give both, such as `(when ok (values k v))`. `accumulate` takes one accumulator, which can be annotated: `(accumulate [sum: number 0 ...] ...)`.
+The binding vector is the one `each` or `for` takes, with `&until cond` to stop early. `icollect`, `fcollect` and `collect` take `&into table` to add to an existing table. Each form has one body form (`collect` may have two, the key and the value); wrap several in `do`. A `collect` body can be a statement form whose branches give both, such as `(when ok (values k v))`. `accumulate` and `faccumulate` take one accumulator, which can be annotated: `(accumulate [sum: number 0 ...] ...)`. A list of names takes several: the initial value is a call, `...` or `(values ...)`, as in a multiple binding, and the body gives each new value. The form gives every accumulator in tail position and as the value of a multiple binding, and the first anywhere else:
+
+```clojure
+(fn range [xs: [number]] -> (values number number)
+  (accumulate [(lo hi) (values math.huge (- math.huge)) _ x (ipairs xs)]
+    (values (math.min lo x) (math.max hi x))))
+```
+```luau
+local function range(xs: {number}): (number, number)
+	local __taro_tmp1, __taro_tmp2 = math.huge, (- math.huge)
+	for _, x in ipairs(xs) do
+		__taro_tmp1, __taro_tmp2 = (math.min(__taro_tmp1, x)), math.max(__taro_tmp2, x)
+	end
+	return __taro_tmp1, __taro_tmp2
+end
+```
 
 Each form compiles to a loop over temporaries, with no function calls, so Luau infers the result: `{number}` for an `icollect` of numbers, `{[string]: number}` for a `collect` of string keys and number values.
 

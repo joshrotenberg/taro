@@ -115,7 +115,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | `(. t k1 k2)` | Same | |
 | `(?. t k1 k2)` nil-safe lookup | Same | Nested `if v ~= nil` tests, so Luau narrows each level |
 | `icollect`, `collect`, `fcollect` | Same | `&into` and `&until` supported. Compiled to loops over temporaries |
-| `accumulate`, `faccumulate` | Same | One accumulator only; Fennel also allows `(a b)` |
+| `accumulate`, `faccumulate` | Same | Several accumulators as `(a b)`. Elsewhere than tail position or a multiple binding, the form gives the first |
 | `(values a b)` | Same | |
 | `(: obj :method args)` | Same | Also a computed method name, `(: obj name)` |
 | `(set unknown.x 1)` | Different | Writes a field of a global; strict `luau-analyze` reports the unknown global. Fennel rejects it when it checks globals, as `fennel file.fnl` does, and `fennel --compile` accepts it |

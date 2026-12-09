@@ -243,6 +243,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 	local emit: (Node, Env) -> string
 	local statement: (Node, Env, Tail) -> string
+	local comprehension: (Node, Env) -> (string, string)
 	-- Readable Luau names for names that are not Luau identifiers, such as make_xs for
 	-- make-xs. Filled from the whole module before it compiles; see `readableNames`.
 	local readable: {[string]: string} = {}
@@ -917,6 +918,16 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	local function rawExpression(node: Node, env: Env): string
 		if isForm(node, "->") or isForm(node, "->>") then
 			return rawExpression(threaded(node), env)
+		end
+		-- An accumulate with several accumulators gives all of them where several values count.
+		if hoist and (isForm(node, "accumulate") or isForm(node, "faccumulate"))
+			and node.items[2] and node.items[2].kind == "vector" and node.items[2].items[1]
+			and node.items[2].items[1].kind == "list" then
+			local scope = table.clone(env)
+			scope[loopKey] = nil
+			local code, value = comprehension(node, scope)
+			table.insert(hoist, code)
+			return mark(node) .. value
 		end
 		return if isCall(node) then call(node, env) else emit(node, env)
 	end
@@ -1725,7 +1736,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 
 	-- icollect, collect, fcollect, accumulate and faccumulate: a loop that builds a value in
 	-- temporaries. Returns the statements and the expression for the result.
-	local function comprehension(node: Node, env: Env): (string, string)
+	comprehension = function(node: Node, env: Env): (string, string)
 		local op = node.items[1].value
 		local numeric = op == "fcollect" or op == "faccumulate"
 		local spec = node.items[2]
@@ -1755,6 +1766,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					return emit(node.items[3], bodyEnv)
 				end)
 			elseif forms == 2 then
+				-- collect's key and value forms.
 				return capture(function()
 					local parts = sequence({ node.items[3], node.items[4] }, bodyEnv, function(item)
 						return emit(item, bodyEnv)
@@ -1769,44 +1781,72 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					return if code == "" then "nil" else code
 				end)
 			end
-			-- A statement form, such as (when ok (values k v)), assigns both temporaries.
-			local key, item = temporary(), temporary()
+			-- A statement form, such as (when ok (values k v)), assigns every temporary.
+			local names: {string} = {}
+			for i = 1, count do
+				names[i] = temporary()
+			end
+			local targets = table.concat(names, ", ")
 			local formEnv = table.clone(bodyEnv)
 			formEnv[loopKey] = nil -- as for any statement form in an expression
 			local prelude, code = capture(function()
-				return statement(form, formEnv, key .. ", " .. item)
+				return statement(form, formEnv, targets)
 			end)
-			table.insert(prelude, 1, "local " .. key .. ", " .. item)
+			table.insert(prelude, 1, "local " .. targets)
 			if code ~= "" then
 				table.insert(prelude, code)
 			end
-			return prelude, key .. ", " .. item
+			return prelude, targets
 		end
 
 		if op == "accumulate" or op == "faccumulate" then
 			if #loopItems < 4 then
 				fail(spec, op .. " expects [accumulator initial-value ...] before the loop bindings")
 			end
-			if loopItems[1].kind == "list" then
-				fail(loopItems[1], op .. " takes one accumulator; use a table to accumulate several values")
+			-- One accumulator, or several as a list: (accumulate [(a b) (values 0 1) ...] ...).
+			local several = loopItems[1].kind == "list"
+			local ids: {Node}, annotations: {string} = {}, {}
+			local initAt = 2
+			if several then
+				local names = loopItems[1].items
+				if #names == 0 then
+					fail(loopItems[1], op .. " expects accumulator names")
+				end
+				local i = 1
+				while i <= #names do
+					local id, annotation, nextIndex = typedBinding(names, i)
+					table.insert(ids, id)
+					table.insert(annotations, annotation)
+					i = nextIndex
+				end
+			else
+				local id, annotation, nextIndex = typedBinding(loopItems, 1)
+				ids[1], annotations[1], initAt = id, annotation, nextIndex
 			end
-			local id, annotation, initAt = typedBinding(loopItems, 1)
 			local init = loopItems[initAt]
 			if not init then
 				fail(spec, op .. " expects an initial value")
 			end
-			local initCode = emit(init, env)
-			-- The accumulator lives in a temporary, so its name cannot shadow an outer local in Luau.
+			local initCode = if several then multiValue(init, env) else emit(init, env)
+			-- The accumulators live in temporaries, so their names cannot shadow outer locals in Luau.
 			scope = table.clone(env)
-			bind(id, scope, true) -- validates the name
-			local target = temporary()
-			scope[id.value] = { target = target, mutable = true }
-			table.insert(lines, "local " .. target .. annotation .. " = " .. initCode)
+			local targets: {string}, declared: {string}, seen: {[string]: boolean} = {}, {}, {}
+			for i, id in ids do
+				if seen[id.value] then
+					fail(id, "duplicate accumulator " .. id.value)
+				end
+				seen[id.value] = true
+				bind(id, scope, true) -- validates the name
+				targets[i] = temporary()
+				declared[i] = targets[i] .. annotations[i]
+				scope[id.value] = { target = targets[i], mutable = true }
+			end
+			table.insert(lines, "local " .. table.concat(declared, ", ") .. " = " .. initCode)
 			loopItems = table.move(loopItems, initAt + 1, #loopItems, 1, {})
-			result = target
+			result = table.concat(targets, ", ")
 			inner = function(bodyEnv)
-				local prelude, value = values(bodyEnv, 1)
-				table.insert(prelude, target .. " = " .. value)
+				local prelude, value = values(bodyEnv, #targets)
+				table.insert(prelude, result .. " = " .. value)
 				return table.concat(prelude, "\n")
 			end
 		else
@@ -2060,6 +2100,12 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return finish(eachStatement(node, env), "nil")
 		elseif op == "icollect" or op == "collect" or op == "fcollect" or op == "accumulate" or op == "faccumulate" then
 			local code, value = comprehension(node, env)
+			-- Several accumulators give every value in tail position, and as many as are assigned.
+			if type(tail) == "string" then
+				local wanted = #tail:split(", ")
+				local values = value:split(", ")
+				value = table.concat(values, ", ", 1, math.min(wanted, #values))
+			end
 			return finish(code, value)
 		elseif op == "case" or op == "match" then
 			return caseStatement(node, env, tail, op == "match")
