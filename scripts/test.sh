@@ -6,3 +6,8 @@ luau-analyze src/*.luau
 luau tests/unit.luau
 python3 tests/codegen.py
 lune run tests/docs.luau
+if command -v npm >/dev/null 2>&1; then
+	(cd editors/vscode && npm ci --silent && npm test --silent)
+else
+	echo "Skipping the editors/vscode grammar tests: npm is not installed"
+fi
