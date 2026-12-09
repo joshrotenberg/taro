@@ -1739,7 +1739,17 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end)
 			if node.kind == "map" then
 				for i = 1, #parts, 2 do
-					table.insert(fields, "[" .. parts[i] .. "] = " .. parts[i + 1])
+					-- A string key that is an identifier is written `name = v`, which Luau builds
+					-- from a table template; other keys are written `[k] = v`.
+					local key = items[i]
+					local name = if key.kind == "string" then key.value
+						elseif key.kind == "symbol" and key.value:match("^:.") then key.value:sub(2)
+						else nil
+					if name and isIdentifier(name) then
+						table.insert(fields, (parts[i]:match("^[\1][^\2]*\2") or "") .. name .. " = " .. parts[i + 1])
+					else
+						table.insert(fields, "[" .. parts[i] .. "] = " .. parts[i + 1])
+					end
 				end
 			else
 				fields = parts

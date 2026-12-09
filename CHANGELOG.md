@@ -10,6 +10,7 @@
 - `check` analyzes in a temporary `.taro-check` directory instead of beside the source file.
 - `require` calls compile without surrounding parentheses, so `luau-analyze` sees exported types.
 - `case` and `match` test shared leading patterns, such as `type(x) == "table"`, once for consecutive clauses, and bind only the pattern names a clause body uses. Strict `luau-analyze` now accepts `case` on tagged unions, and the `match` benchmark runs about 1.2x faster. ([#30](https://github.com/joshrotenberg/taro/issues/30), [#32](https://github.com/joshrotenberg/taro/issues/32))
+- Table literals write string keys that are Luau identifiers as `name = v` instead of `["name"] = v`, so Luau builds the table from a template. ([#31](https://github.com/joshrotenberg/taro/issues/31))
 - `values`, `case`, `match`, `break`, `continue`, `export-type`, `macro`, `import-macros`, `quote`, `quasiquote`, `unquote` and `unquote-splicing` are reserved forms and can no longer be used as local names.
 
 ### Fixed

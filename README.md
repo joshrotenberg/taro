@@ -35,7 +35,7 @@ type Point = {x: number, y: number}
 	return ((x * x) + (y * y))
 end
 local total = 0
-for _, p in ipairs({{["x"] = 3, ["y"] = 4}, {["x"] = 1, ["y"] = 1}}) do
+for _, p in ipairs({{x = 3, y = 4}, {x = 1, y = 1}}) do
 	total = (total + (dist2(p)))
 end
 return print(total)
