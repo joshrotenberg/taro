@@ -1,0 +1,41 @@
+# Taro for VS Code
+
+Syntax highlighting, bracket matching and comment toggling for [Taro](https://github.com/joshrotenberg/taro) `.taro` files.
+
+## Install
+
+The extension is not on the Marketplace yet. Install it from a checkout of the Taro repository, either way:
+
+- Copy or link this folder into your extensions directory and restart VS Code:
+
+  ```sh
+  ln -s "$PWD/editors/vscode" ~/.vscode/extensions/taro
+  ```
+
+- Or build a `.vsix` package and install it:
+
+  ```sh
+  cd editors/vscode
+  npx @vscode/vsce package
+  code --install-extension taro-0.1.0.vsix
+  ```
+
+## What it highlights
+
+| Source | Scope |
+| --- | --- |
+| `fn`, `local`, `var`, `macro`, `type-alias`, `export-type` and the name they define | `storage.type.*`, `entity.name.*`, `variable.other.definition` |
+| Special forms at the head of a list: `if`, `let`, `each`, `case`, ... | `keyword.control` |
+| Operators at the head of a list: `+`, `..`, `=`, `->`, `.`, `:`, ... | `keyword.operator` |
+| The function called by a list, with Luau builtins and library functions marked | `entity.name.function.call`, `support.function.*` |
+| Type annotations: `x: number`, `[{: x}: Point]`, `-> string` | `entity.name.type` |
+| Keyword strings `:name`, strings and escapes, invalid escapes such as `\q` | `constant.other.keyword`, `string.quoted.double`, `constant.character.escape`, `invalid.illegal` |
+| Numbers, `true`, `false`, `nil`, `...`, `self` | `constant.numeric`, `constant.language`, `variable.language` |
+| `@native`, `&`, `&as`, `&into`, `&until`, quote and unquote | `storage.modifier.attribute`, `keyword.other`, `keyword.operator.macro` |
+| `; comments` | `comment.line.semicolon` |
+
+The grammar is a TextMate grammar, `syntaxes/taro.tmLanguage.json`, so editors that read TextMate grammars, such as Sublime Text, can use it too.
+
+## Tests
+
+`npm ci && npm test` tokenizes example forms with `vscode-textmate`, the engine VS Code uses, and checks their scopes. It also checks that every `.taro` file under `examples/` and `bench/`, and every Taro block in the docs, tokenizes with no invalid token and every bracket closed. `./scripts/test.sh` runs these tests when `npm` is installed.

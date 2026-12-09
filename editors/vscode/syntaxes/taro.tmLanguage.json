@@ -1,0 +1,195 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Taro",
+  "scopeName": "source.taro",
+  "fileTypes": ["taro"],
+  "patterns": [{ "include": "#forms" }],
+  "repository": {
+    "forms": {
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#string" },
+        { "include": "#list" },
+        { "include": "#vector" },
+        { "include": "#map" },
+        { "include": "#quote" },
+        { "include": "#keyword-string" },
+        { "include": "#colon" },
+        { "include": "#number" },
+        { "include": "#constant" },
+        { "include": "#pattern-marker" },
+        { "include": "#attribute" },
+        { "include": "#annotation" },
+        { "include": "#return-type" },
+        { "include": "#arrow" }
+      ]
+    },
+    "comment": {
+      "match": "(;+).*$",
+      "name": "comment.line.semicolon.taro",
+      "captures": { "1": { "name": "punctuation.definition.comment.taro" } }
+    },
+    "string": {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.taro",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.taro" } },
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.taro" } },
+      "patterns": [
+        {
+          "match": "\\\\(?:[abfnrtvz\"'\\\\]|x[0-9a-fA-F]{2}|[0-9]{1,3}|u\\{[0-9a-fA-F]+\\}|$)",
+          "name": "constant.character.escape.taro"
+        },
+        { "match": "\\\\.", "name": "invalid.illegal.escape.taro" }
+      ]
+    },
+    "list": {
+      "begin": "\\(",
+      "end": "\\)",
+      "name": "meta.list.taro",
+      "beginCaptures": { "0": { "name": "punctuation.section.list.begin.taro" } },
+      "endCaptures": { "0": { "name": "punctuation.section.list.end.taro" } },
+      "patterns": [
+        { "include": "#head-fn" },
+        { "include": "#head-macro" },
+        { "include": "#head-local" },
+        { "include": "#head-type" },
+        { "include": "#head-special" },
+        { "include": "#head-operator" },
+        { "include": "#head-type-operator" },
+        { "include": "#head-builtin" },
+        { "include": "#head-library" },
+        { "include": "#head-call" },
+        { "include": "#forms" }
+      ]
+    },
+    "vector": {
+      "begin": "\\[",
+      "end": "\\]",
+      "name": "meta.vector.taro",
+      "beginCaptures": { "0": { "name": "punctuation.section.vector.begin.taro" } },
+      "endCaptures": { "0": { "name": "punctuation.section.vector.end.taro" } },
+      "patterns": [{ "include": "#forms" }]
+    },
+    "map": {
+      "begin": "\\{",
+      "end": "\\}",
+      "name": "meta.map.taro",
+      "beginCaptures": { "0": { "name": "punctuation.section.map.begin.taro" } },
+      "endCaptures": { "0": { "name": "punctuation.section.map.end.taro" } },
+      "patterns": [{ "include": "#forms" }]
+    },
+    "head-fn": {
+      "match": "\\G\\s*(fn)(?:\\s+(@[A-Za-z_][A-Za-z0-9_]*))?(?:\\s+([^\\s()\\[\\]{};\"'`,]+))?(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": {
+        "1": { "name": "storage.type.function.taro" },
+        "2": { "name": "storage.modifier.attribute.taro" },
+        "3": { "name": "entity.name.function.taro" }
+      }
+    },
+    "head-macro": {
+      "match": "\\G\\s*(macro)(?:\\s+([^\\s()\\[\\]{};\"'`,]+))?(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": {
+        "1": { "name": "storage.type.macro.taro" },
+        "2": { "name": "entity.name.function.macro.taro" }
+      }
+    },
+    "head-local": {
+      "match": "\\G\\s*(local|var)(?:\\s+([^\\s()\\[\\]{};\"'`,:][^\\s()\\[\\]{};\"'`,]*?)(?=:?(?:[\\s()\\[\\]{};\"'`,]|$)))?(?=[\\s()\\[\\]{};\"'`,:]|$)",
+      "captures": {
+        "1": { "name": "storage.type.taro" },
+        "2": { "name": "variable.other.definition.taro" }
+      }
+    },
+    "head-type": {
+      "match": "\\G\\s*(type-alias|export-type)(?:\\s+([^\\s()\\[\\]{};\"'`,]+))?(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": {
+        "1": { "name": "storage.type.type.taro" },
+        "2": { "name": "entity.name.type.taro" }
+      }
+    },
+    "head-special": {
+      "match": "\\G\\s*(if|when|do|let|set|tset|while|for|each|icollect|collect|fcollect|accumulate|faccumulate|break|continue|case|match|where|values|doto|comment|native|quote|quasiquote|unquote|unquote-splicing|import-macros)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": { "1": { "name": "keyword.control.taro" } }
+    },
+    "head-operator": {
+      "match": "\\G\\s*(\\+|-|\\*|//|/|%|\\^|\\.\\.|=|~=|not=|<=|<|>=|>|and|or|not|#|length|\\.|\\?\\.|::|:|->>|->|-\\?>>|-\\?>)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": { "1": { "name": "keyword.operator.taro" } }
+    },
+    "head-type-operator": {
+      "match": "\\G\\s*(of|\\||&)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": { "1": { "name": "keyword.operator.type.taro" } }
+    },
+    "head-builtin": {
+      "match": "\\G\\s*(assert|error|require|gcinfo|getmetatable|ipairs|newproxy|next|pairs|pcall|print|rawequal|rawget|rawlen|rawset|select|setmetatable|tonumber|tostring|type|typeof|unpack|xpcall|sym|gensym|list|sym\\?|list\\?|vector\\?|map\\?|assert-compile)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": { "1": { "name": "support.function.builtin.taro" } }
+    },
+    "head-library": {
+      "match": "\\G\\s*((?:bit32|buffer|coroutine|debug|math|os|string|table|utf8|vector)\\.[A-Za-z_][A-Za-z0-9_]*)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": { "1": { "name": "support.function.library.taro" } }
+    },
+    "head-call": {
+      "match": "\\G\\s*(?!(?:true|false|nil|_)(?=[\\s()\\[\\]{};\"'`,]|$))([^\\s()\\[\\]{};\"'`,:0-9][^\\s()\\[\\]{};\"'`,]*)",
+      "captures": { "1": { "name": "entity.name.function.call.taro" } }
+    },
+    "quote": {
+      "match": ",@|['`,]",
+      "name": "keyword.operator.macro.taro"
+    },
+    "keyword-string": {
+      "match": "(?<![^\\s()\\[\\]{};\"'`,])(:)([^\\s()\\[\\]{};\"'`,]+)",
+      "name": "constant.other.keyword.taro",
+      "captures": { "1": { "name": "punctuation.definition.keyword.taro" } }
+    },
+    "colon": {
+      "match": "(?<![^\\s(\\[{;\"'`,]):(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "name": "keyword.operator.colon.taro"
+    },
+    "number": {
+      "match": "(?<![^\\s()\\[\\]{};\"'`,])[+-]?(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|(?:[0-9][0-9_]*(?:\\.[0-9_]*)?|\\.[0-9][0-9_]*)(?:[eE][+-]?[0-9]+)?)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "name": "constant.numeric.taro"
+    },
+    "constant": {
+      "patterns": [
+        {
+          "match": "(?<![^\\s()\\[\\]{};\"'`,])(?:true|false|nil)(?=:?(?:[\\s()\\[\\]{};\"'`,]|$))",
+          "name": "constant.language.taro"
+        },
+        {
+          "match": "(?<![^\\s()\\[\\]{};\"'`,])\\.\\.\\.(?=:?(?:[\\s()\\[\\]{};\"'`,]|$))",
+          "name": "variable.language.vararg.taro"
+        },
+        {
+          "match": "(?<![^\\s()\\[\\]{};\"'`,])self(?=[.:]?(?:[\\s()\\[\\]{};\"'`,]|$)|[.:][A-Za-z_])",
+          "name": "variable.language.self.taro"
+        }
+      ]
+    },
+    "pattern-marker": {
+      "match": "(?<![^\\s()\\[\\]{};\"'`,])(?:&as|&into|&until|&)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "name": "keyword.other.taro"
+    },
+    "attribute": {
+      "match": "(?<![^\\s()\\[\\]{};\"'`,])@[A-Za-z_][A-Za-z0-9_]*(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "name": "storage.modifier.attribute.taro"
+    },
+    "annotation": {
+      "match": "(?<=[^\\s()\\[\\]{};\"'`,:]|[\\]})])(:)(?=\\s|$)(?:\\s+([A-Za-z_][A-Za-z0-9_.]*\\??)(?=[\\s()\\[\\]{};\"'`,]|$))?",
+      "captures": {
+        "1": { "name": "punctuation.separator.type.taro" },
+        "2": { "name": "entity.name.type.taro" }
+      }
+    },
+    "return-type": {
+      "match": "(?<![^\\s()\\[\\]{};\"'`,])(->)\\s+([A-Za-z_][A-Za-z0-9_.]*\\??)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "captures": {
+        "1": { "name": "keyword.operator.arrow.taro" },
+        "2": { "name": "entity.name.type.taro" }
+      }
+    },
+    "arrow": {
+      "match": "(?<![^\\s()\\[\\]{};\"'`,])->(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "name": "keyword.operator.arrow.taro"
+    }
+  }
+}

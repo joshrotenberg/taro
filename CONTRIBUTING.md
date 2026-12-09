@@ -4,7 +4,7 @@ Taro is early and experimental. Issues and pull requests are welcome.
 
 ## Setup
 
-Install the pinned toolchain with [Rokit](https://github.com/rojo-rbx/rokit), or put the versions listed in `rokit.toml` on your path yourself. The codegen tests also need Python 3.
+Install the pinned toolchain with [Rokit](https://github.com/rojo-rbx/rokit), or put the versions listed in `rokit.toml` on your path yourself. The codegen tests also need Python 3, and the editor grammar tests need Node.js; `test.sh` skips them without `npm`.
 
 ```sh
 rokit install
@@ -26,11 +26,13 @@ rokit install
 | `tests/docs.luau` | Examples in `docs/reference.md` and `README.md`, run with `lune` |
 | `examples/` | Example programs, compiled and run by the codegen tests |
 | `docs/reference.md` | Language reference |
+| `editors/vscode/` | VS Code extension: TextMate grammar, language configuration and grammar tests |
 
 ## Changes
 
 - Open or find an issue first for anything larger than a bug fix.
 - Add tests for each new form: a runtime `check` and compile-error `rejects` cases in `tests/unit.luau`, and a strict-analyzer case in `tests/codegen.py` when the form affects types or generated statements.
+- Add a new special form or operator to the lists in `editors/vscode/syntaxes/taro.tmLanguage.json`.
 - Document new forms in `docs/reference.md`. `tests/docs.luau` checks that each ` ```taro ` or ` ```clojure ` block compiles, that a ` ```luau ` block after one appears in its output, and that each row of a table headed `Taro | Luau` compiles to output containing its Luau, where ` ... ` matches any text. A `<!-- doctest: forms -->` line before a table adds `forms` before each row, for names the rows need.
 - Generated code must pass `luau-analyze` in `--!strict` mode.
 - Update `docs/reference.md` and add a line under "Unreleased" in `CHANGELOG.md`.

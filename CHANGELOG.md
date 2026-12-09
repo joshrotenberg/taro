@@ -29,6 +29,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 
 ### Added
 
+- A VS Code extension in `editors/vscode` with a TextMate grammar for `.taro` files: special forms, definitions, type annotations, keyword strings, escapes and numbers. ([#12](https://github.com/joshrotenberg/taro/issues/12))
 - Fennel's `tset`, `length`, `not=` and `comment`. ([#36](https://github.com/joshrotenberg/taro/issues/36))
 - `(?. t k1 k2)` nil-safe lookup. Each level is tested against `nil`, so `luau-analyze` narrows it. ([#35](https://github.com/joshrotenberg/taro/issues/35))
 - `->>`, `-?>`, `-?>>` and `doto`. `-?>` saves and tests each step, so `luau-analyze` narrows it to a non-nil type. ([#34](https://github.com/joshrotenberg/taro/issues/34))

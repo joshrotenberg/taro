@@ -114,9 +114,13 @@ Each runs with `taro run`. The test suite type-checks them in strict mode and ch
 
 See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel, and [bench/](bench/README.md) for a performance comparison.
 
+## Editor support
+
+[`editors/vscode`](editors/vscode) is a VS Code extension with a TextMate grammar for syntax highlighting, bracket matching and comment toggling. See its README to install it from a checkout.
+
 ## Roadmap
 
-Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
+Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: a formatter ([#12](https://github.com/joshrotenberg/taro/issues/12)).
 
 ## Contributing
 
