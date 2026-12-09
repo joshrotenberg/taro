@@ -1,4 +1,9 @@
-# Taro
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/taro-logo-with-tagline-on-dark.svg">
+    <img src="assets/svg/taro-logo-with-tagline.svg" width="420" alt="Taro: a lisp on luau">
+  </picture>
+</h1>
 
 [![test](https://github.com/joshrotenberg/taro/actions/workflows/test.yml/badge.svg)](https://github.com/joshrotenberg/taro/actions/workflows/test.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
