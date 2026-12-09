@@ -660,6 +660,105 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 
 	type CaseBinding = { name: Node, path: string }
 
+	-- One alternative of an or pattern, from its tests joined with `and`.
+	local function orPart(tests: {string}): string
+		return if #tests == 0 then "true" elseif #tests == 1 then tests[1] else "(" .. table.concat(tests, " and ") .. ")"
+	end
+
+	-- The names a case pattern binds. In match, a name bound outside the pattern is a pin.
+	local function patternNames(pattern: Node, env: Env, pin: boolean, names: {[string]: boolean})
+		if pattern.kind == "symbol" then
+			local name = pattern.value
+			if name == "_" or name == "&" or name == "&as" or (name:sub(1, 1) == ":" and #name > 1) or literals[name] then
+				return
+			end
+			local nilable = name:sub(1, 1) == "?" and #name > 1
+			local real = if nilable then name:sub(2) else name
+			if not (pin and env[real] and not nilable) then
+				names[real] = true
+			end
+		elseif pattern.kind == "vector" or (pattern.kind == "list" and not isForm(pattern, "=") and not isForm(pattern, "or")) then
+			for _, item in pattern.items do
+				patternNames(item, env, pin, names)
+			end
+		elseif pattern.kind == "map" then
+			for i = 2, #pattern.items, 2 do
+				patternNames(pattern.items[i], env, pin, names)
+			end
+		elseif isForm(pattern, "or") and pattern.items[2] then
+			patternNames(pattern.items[2], env, pin, names)
+		end
+	end
+
+	-- Checks that every alternative of `(or ...)` binds the same names; true when they bind any.
+	local function orBinds(pattern: Node, env: Env, pin: boolean): boolean
+		if not pattern.items[2] then
+			fail(pattern, "or expects at least one pattern")
+		end
+		local first: {[string]: boolean} = {}
+		patternNames(pattern.items[2], env, pin, first)
+		for i = 3, #pattern.items do
+			local names: {[string]: boolean} = {}
+			patternNames(pattern.items[i], env, pin, names)
+			for name in names do
+				if not first[name] then
+					fail(pattern.items[i], "every or alternative must bind the same names; " .. name .. " is not bound by the first")
+				end
+			end
+			for name in first do
+				if not names[name] then
+					fail(pattern.items[i], "every or alternative must bind the same names; this one does not bind " .. name)
+				end
+			end
+		end
+		return next(first) ~= nil
+	end
+
+	-- The patterns a clause tries in order: each or whose alternatives bind names becomes one
+	-- pattern per alternative, since the names come from different places in each.
+	local function expandPattern(pattern: Node, env: Env, pin: boolean): {Node}
+		if isForm(pattern, "or") then
+			for i = 2, #pattern.items do
+				expandPattern(pattern.items[i], env, pin) -- checks nested alternatives
+			end
+			if not orBinds(pattern, env, pin) then
+				return { pattern }
+			end
+			local expanded: {Node} = {}
+			for i = 2, #pattern.items do
+				for _, alternative in expandPattern(pattern.items[i], env, pin) do
+					table.insert(expanded, alternative)
+				end
+			end
+			return expanded
+		elseif pattern.kind == "vector" or pattern.kind == "map"
+			or (pattern.kind == "list" and not isForm(pattern, "=") and not isForm(pattern, "where")) then
+			local combinations: {{Node}} = { {} }
+			for _, item in pattern.items do
+				local next: {{Node}} = {}
+				for _, prefix in combinations do
+					for _, alternative in expandPattern(item, env, pin) do
+						local combination = table.clone(prefix)
+						table.insert(combination, alternative)
+						table.insert(next, combination)
+					end
+				end
+				combinations = next
+			end
+			if #combinations == 1 then
+				return { pattern }
+			end
+			local expanded: {Node} = {}
+			for _, items in combinations do
+				local copy = table.clone(pattern)
+				copy.items = items
+				table.insert(expanded, copy)
+			end
+			return expanded
+		end
+		return { pattern }
+	end
+
 	-- Compile one case pattern against the Luau expression `path`. Tests are joined with `and`;
 	-- each test may index `path` because earlier tests have checked that it is a table.
 	local function casePattern(pattern: Node, path: string, env: Env, pin: boolean,
@@ -744,7 +843,17 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		elseif isForm(pattern, "where") then
 			fail(pattern, "where must wrap a whole case clause pattern")
 		elseif isForm(pattern, "or") then
-			fail(pattern, "or patterns are not supported yet")
+			-- Alternatives that bind no names: one test that any of them passes.
+			local parts: {string} = {}
+			for i = 2, #pattern.items do
+				local alternative: {string}, names: {CaseBinding} = {}, {}
+				casePattern(pattern.items[i], path, env, pin, alternative, names, table.clone(bound))
+				if #names > 0 then
+					fail(pattern.items[i], "internal error: or alternative binds names")
+				end
+				table.insert(parts, orPart(alternative))
+			end
+			table.insert(tests, "(" .. table.concat(parts, " or ") .. ")")
 		else
 			fail(pattern, "expected a case pattern")
 		end
@@ -764,16 +873,39 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		if (#items - 2) % 2 ~= 0 then
 			fail(items[#items], name .. " expects a body after each pattern")
 		end
+		-- Each clause becomes one or more alternatives sharing its guards and body.
+		type Clause = { pattern: Node, guards: {Node}, body: Node }
+		local clauses: {Clause} = {}
+		for i = 3, #items, 2 do
+			local pattern, guards = items[i], {} :: {Node}
+			if isForm(pattern, "where") then
+				if not pattern.items[2] then
+					fail(pattern, "where expects a pattern and guards")
+				end
+				guards = table.move(pattern.items, 3, #pattern.items, 1, {})
+				pattern = pattern.items[2]
+			end
+			for _, alternative in expandPattern(pattern, env, pin) do
+				table.insert(clauses, { pattern = alternative, guards = guards, body = items[i + 1] })
+			end
+		end
+
 		-- Several values are kept when a clause matches a list pattern such as (ok value).
 		local count = 1
-		for i = 3, #items, 2 do
-			local pattern = if isForm(items[i], "where") and items[i].items[2] then items[i].items[2] else items[i]
-			if multiPattern(pattern) then
+		local function measure(pattern: Node)
+			if isForm(pattern, "or") then
+				for i = 2, #pattern.items do
+					measure(pattern.items[i])
+				end
+			elseif multiPattern(pattern) then
 				if #pattern.items == 0 then
 					fail(pattern, "expected a case pattern")
 				end
 				count = math.max(count, #pattern.items)
 			end
+		end
+		for _, clause in clauses do
+			measure(clause.pattern)
 		end
 		local lines: {string} = {}
 		local values: {string} = {}
@@ -789,25 +921,31 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			table.insert(lines, "local " .. table.concat(values, ", ") .. " = " .. (if value == "" then "nil" else value))
 		end
 
-		local code = ""
-		local exhaustive = false
-		for i = 3, #items, 2 do
-			local pattern, guards = items[i], {} :: {Node}
-			if isForm(pattern, "where") then
-				if not pattern.items[2] then
-					fail(pattern, "where expects a pattern and guards")
+		-- A top-level pattern may match several values, or be an or of such patterns.
+		local function clauseTests(pattern: Node, tests: {string}, binds: {CaseBinding}, bound: {[string]: string})
+			if isForm(pattern, "or") then
+				local parts: {string} = {}
+				for i = 2, #pattern.items do
+					local alternative: {string} = {}
+					clauseTests(pattern.items[i], alternative, {}, table.clone(bound))
+					table.insert(parts, orPart(alternative))
 				end
-				guards = table.move(pattern.items, 3, #pattern.items, 1, {})
-				pattern = pattern.items[2]
-			end
-			local tests: {string}, binds: {CaseBinding}, bound: {[string]: string} = {}, {}, {}
-			if multiPattern(pattern) then
+				table.insert(tests, "(" .. table.concat(parts, " or ") .. ")")
+			elseif multiPattern(pattern) then
 				for j, item in pattern.items do
 					casePattern(item, values[j], env, pin, tests, binds, bound)
 				end
 			else
 				casePattern(pattern, values[1], env, pin, tests, binds, bound)
 			end
+		end
+
+		local code = ""
+		local exhaustive = false
+		for _, clause in clauses do
+			local guards = clause.guards
+			local tests: {string}, binds: {CaseBinding}, bound: {[string]: string} = {}, {}, {}
+			clauseTests(clause.pattern, tests, binds, bound)
 			-- Guards see pattern names as the paths they were matched at.
 			local guardEnv = table.clone(env)
 			for _, entry in binds do
@@ -821,7 +959,7 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			for _, entry in binds do
 				table.insert(prelude, "local " .. bind(entry.name, branchEnv, false) .. " = " .. entry.path)
 			end
-			local inner = withPrelude(prelude, body({items[i + 1]}, 1, branchEnv, tail))
+			local inner = withPrelude(prelude, body({clause.body}, 1, branchEnv, tail))
 			local opening = if #tests == 0 and code ~= "" then "else"
 				elseif #tests == 0 then "if true then"
 				else (if code == "" then "if " else "elseif ") .. table.concat(tests, " and ") .. " then"

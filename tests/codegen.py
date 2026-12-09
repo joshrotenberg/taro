@@ -151,14 +151,25 @@ class CodegenTests(unittest.TestCase):
                 (where [a b] (< a b)) (+ a b)
                 [a] a
                 _ 0))
+            (fn label [x: (| string number)] -> string
+              (case x
+                (or :a :b) "letter"
+                (or 1 2) "small"
+                _ "other"))
+            (fn positive [r: [any]] -> number
+              (case r
+                (where (or [:ok v] [:done v]) (> v 0)) v
+                _ 0))
             (print (area {:kind :circle :r 1}) (area {:kind :rect :w 2 :h 3})
-                   (safe 1) (safe -1) (sum-two [1 2]) (sum-two [5]) (sum-two []))
+                   (safe 1) (safe -1) (sum-two [1 2]) (sum-two [5]) (sum-two [])
+                   (label :b) (label 2) (label 9) (positive [:done 4]) (positive [:ok -1]))
         """)
         code = target.read_text()
         self.assertIn('if type(shape) == "table" and shape.kind == "circle" and shape.r ~= nil then', code)
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
-                         ["3", "6", "ok", "1", "err", "3", "5", "0"])
+                         ["3", "6", "ok", "1", "err", "3", "5", "0",
+                          "letter", "small", "other", "4", "0"])
 
     def test_literals(self):
         target = self.compile(r"""
