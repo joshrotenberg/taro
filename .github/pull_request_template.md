@@ -1,9 +1,9 @@
 ## Summary
 
-<!-- What changes and why. Link the issue: "Closes #123". -->
+<!-- What changes and why. Link the issue: "Closes #123". Title the PR as a Conventional Commit, such as "feat: pick-values" or "fix: ...". -->
 
 ## Checklist
 
 - [ ] `./scripts/test.sh` passes
 - [ ] Tests added for new behavior
-- [ ] `docs/reference.md` and `CHANGELOG.md` updated
+- [ ] `docs/reference.md` updated (`CHANGELOG.md` is generated)

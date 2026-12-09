@@ -15,7 +15,7 @@ Taro is a small [Lisp](https://en.wikipedia.org/wiki/Lisp_(programming_language)
 - `@native` and `(native)` request Luau native code generation.
 - No runtime library: the generated code depends only on Luau.
 
-> **Status: experimental.** The language is changing and has no releases yet. See the [roadmap](#roadmap).
+> **Status: experimental.** The language is changing, and releases before 1.0 can break code. See the [roadmap](#roadmap) and [releases](https://github.com/joshrotenberg/taro/releases).
 
 ```clojure
 (type-alias Point {:x number :y number})
@@ -48,7 +48,7 @@ return print(total)
 
 ## Quick start
 
-Tagged releases publish a standalone `taro` executable for Linux, macOS and Windows. Install one with [Rokit](https://github.com/rojo-rbx/rokit):
+[Releases](https://github.com/joshrotenberg/taro/releases) publish a standalone `taro` executable for Linux, macOS and Windows. Install one with [Rokit](https://github.com/rojo-rbx/rokit):
 
 ```sh
 rokit add joshrotenberg/taro

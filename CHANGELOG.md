@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 detailed notes
+
+Written by hand before release-please generated this file; they cover everything up to the first release.
 
 ### Changed
 
