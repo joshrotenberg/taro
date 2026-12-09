@@ -17,6 +17,7 @@ rokit install
 | --- | --- |
 | `src/reader.luau` | Reader: source text to nodes with line and column |
 | `src/types.luau` | Type syntax to Luau type annotations |
+| `src/macros.luau` | Forms and helper functions for macro code at compile time |
 | `src/taro.luau` | Compiler: nodes to a Luau module |
 | `cli.luau` | Lune command-line driver |
 | `tests/unit.luau` | Runtime results and compile errors, run with `luau` |

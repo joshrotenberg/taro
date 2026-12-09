@@ -1,10 +1,17 @@
 --!strict
 local Reader = require("./reader")
 local Types = require("./types")
+local Macros = require("./macros")
 type Node = Reader.Node
 type Binding = { target: string, mutable: boolean }
 type Env = {[string]: Binding}
-export type Options = { native: boolean? }
+-- `readModule` finds the file an `(import-macros :path)` names, relative to the importing file,
+-- and returns its source and filename.
+export type Options = {
+	native: boolean?,
+	readModule: ((path: string, from: string) -> (string, string))?,
+}
+type Macro = (...any) -> ...any
 -- Source positions for one generated line, ordered by generated column.
 type Mark = { column: number, line: number, sourceColumn: number }
 export type SourceMap = { lines: {{Mark}} }
@@ -19,7 +26,7 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each break continue case match values native type-alias export-type not # . :: -> :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . :: -> :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -33,6 +40,8 @@ local varargs: Binding = { target = "...", mutable = false }
 -- An Env entry that no symbol can name, present while compiling a loop body in the same function.
 local loopKey = "(loop)"
 local inLoop: Binding = { target = "", mutable = false }
+-- Present while compiling a macro body, where quasiquote is available.
+local macroKey = "(macro)"
 
 local escapes: {[string]: string} = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
@@ -156,9 +165,16 @@ local function locate(map: SourceMap, line: number, column: number): (number?, n
 	return nil, nil
 end
 
-local function compileRaw(source: string, filename: string?, options: Options?): string
+local function compileRaw(source: string, filename: string?, options: Options?,
+	session: Macros.Session?, exports: {[string]: Macro}?): string
 	local path = filename or "<input>"
 	local forms = Reader.read(source, path)
+	local state = session or Macros.newSession()
+	if not session then
+		state.importing[path] = true
+	end
+	-- Macros visible in this file: defined here or imported.
+	local macros: {[string]: Macro} = {}
 	local emit: (Node, Env) -> string
 	local statement: (Node, Env, boolean) -> string
 
@@ -201,10 +217,17 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		end
 		if special[name] or infix[name] then
 			fail(node, "cannot bind reserved form " .. name)
+		elseif macros[name] then
+			fail(node, "cannot bind " .. name .. "; it is a macro")
+		elseif node.quoted and not node.gensym then
+			fail(node, "a macro template binds " .. name .. "; write " .. name
+				.. "# for a fresh name, or (sym :" .. name .. ") to bind it on purpose")
 		end
 		-- Reserve this namespace for encoded identifiers and discarded values.
 		local target = name
-		if not isIdentifier(name) or name:sub(1, 7) == "__taro_" then
+		if node.gensym then
+			target = name -- gensym makes a unique identifier
+		elseif not isIdentifier(name) or name:sub(1, 7) == "__taro_" then
 			target = "__taro_" .. name:gsub(".", function(ch)
 				return ("%02x"):format(string.byte(ch))
 			end)
@@ -499,7 +522,8 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 					table.insert(call, step.items[j])
 				end
 			end
-			value = { kind = "list", items = call, value = "", line = step.line, column = step.column }
+			local threadedCall: Node = { kind = "list", items = call, value = "", line = step.line, column = step.column }
+			value = threadedCall
 		end
 		return value
 	end
@@ -1219,6 +1243,45 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		return "do local __taro_discard = " .. emit(node, env) .. " end"
 	end
 
+	-- Luau code that builds the form `node` in a macro body. In a quasiquote, ,x inserts the
+	-- value of x, ,@xs inserts each item of the array xs, and name# is a fresh name.
+	local function template(node: Node, env: Env, quasi: boolean): string
+		local function build(at: Node): string
+			if quasi and isForm(at, "unquote") then
+				if #at.items ~= 2 then
+					fail(at, "unquote expects one form")
+				end
+				return "__taro_m_value(" .. emit(at.items[2], env) .. ")"
+			elseif quasi and isForm(at, "unquote-splicing") then
+				return fail(at, "unquote-splicing must be inside a list, vector or table")
+			elseif quasi and isForm(at, "quasiquote") then
+				return fail(at, "nested quasiquote is not supported")
+			elseif at.kind == "symbol" then
+				if quasi and #at.value > 1 and at.value:sub(-1) == "#" then
+					return "__taro_m_auto(" .. quote(at.value:sub(1, -2)) .. ")"
+				end
+				return "__taro_m_sym(" .. quote(at.value) .. ", true)"
+			elseif at.kind == "number" or at.kind == "string" then
+				return "__taro_m_node(" .. quote(at.kind) .. ", " .. quote(at.value) .. ")"
+			end
+			local parts: {string} = {}
+			for _, item in at.items do
+				if quasi and isForm(item, "unquote-splicing") then
+					if #item.items ~= 2 then
+						fail(item, "unquote-splicing expects one form")
+					end
+					local spliced = item.items[2]
+					table.insert(parts, if token(spliced, "...") then "{" .. emit(spliced, env) .. "}" else emit(spliced, env))
+				else
+					table.insert(parts, "{" .. build(item) .. "}")
+				end
+			end
+			return "__taro_m_seq(" .. quote(at.kind) .. (if #parts > 0 then ", " .. table.concat(parts, ", ") else "") .. ")"
+		end
+		local tree = build(node)
+		return if quasi then "__taro_m_qq(" .. tree .. ")" else tree
+	end
+
 	emit = function(node: Node, env: Env): string
 		local items = node.items
 		-- Literals carry markers so a type error in an argument points at the argument.
@@ -1250,6 +1313,18 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			fail(node, "empty call")
 		end
 		local op = if head.kind == "symbol" then head.value else ""
+		if op == "quasiquote" or op == "quote" then
+			if #items ~= 2 then
+				fail(node, op .. " expects one form")
+			elseif not env[macroKey] then
+				fail(node, op .. " is only available in a macro body")
+			end
+			return mark(node) .. template(items[2], env, op == "quasiquote")
+		elseif op == "unquote" or op == "unquote-splicing" then
+			fail(node, op .. " must be inside a quasiquote")
+		elseif op == "macro" or op == "import-macros" then
+			fail(node, op .. " must be at the top level of a file")
+		end
 		if op == "if" then
 			return ifExpression(node, env)
 		elseif op == "fn" then
@@ -1304,6 +1379,159 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		return "(" .. mark(node) .. call(node, env) .. ")"
 	end
 
+	-- Macros: compiled with this compiler and run at compile time with `loadstring`.
+
+	-- Compile a macro body, `(fn [params] body...)`, to a function with the helpers in scope.
+	local function loadMacro(node: Node, fnNode: Node, name: string): Macro
+		local env: Env = { [macroKey] = inLoop }
+		for user, target in Macros.userNames do
+			env[user] = { target = target, mutable = false }
+		end
+		local code = strip("local " .. table.concat(Macros.order, ", ") .. " = ...\nreturn " .. emit(fnNode, env))
+		local load = (loadstring :: any) :: ((string, string) -> (((...any) -> ...any)?, string?))?
+		if not load then
+			fail(node, "macros need loadstring, which this Luau host does not provide")
+		end
+		assert(load)
+		local chunk, err = load(code, "=taro-macro")
+		if not chunk then
+			fail(node, "internal error compiling macro " .. name .. ": " .. tostring(err))
+		end
+		assert(chunk)
+		local previous = state.site
+		state.site = node
+		local f = chunk(table.unpack(Macros.helpers(state)))
+		state.site = previous
+		return f
+	end
+
+	local function defineMacro(node: Node)
+		local items = node.items
+		local name, params = items[2], items[3]
+		if not name or name.kind ~= "symbol" or not params or params.kind ~= "vector" then
+			fail(node, "macro expects a name, a parameter vector and a body")
+		end
+		if literals[name.value] or not name.value:match("^[A-Za-z_][A-Za-z_0-9?!%-]*$") then
+			fail(name, "expected a macro name")
+		elseif special[name.value] or infix[name.value] then
+			fail(name, "cannot define a macro named " .. name.value .. "; it is a reserved form")
+		elseif macros[name.value] then
+			fail(name, "macro " .. name.value .. " is already defined")
+		end
+		local fnNode = table.clone(node)
+		fnNode.items = table.move(items, 3, #items, 2, { rename(items[1], "fn") })
+		macros[name.value] = loadMacro(node, fnNode, name.value)
+		if exports then
+			exports[name.value] = macros[name.value]
+		end
+	end
+
+	local function importMacros(node: Node)
+		local target = node.items[2]
+		if #node.items ~= 2 or target.kind ~= "string" and not (target.kind == "symbol" and target.value:match("^:.")) then
+			fail(node, "import-macros expects a module path, such as (import-macros :./macros)")
+		end
+		local required = if target.kind == "string" then target.value else target.value:sub(2)
+		local readModule = options and options.readModule
+		if not readModule then
+			fail(node, "import-macros needs a module reader; compile with the CLI or pass options.readModule")
+		end
+		assert(readModule)
+		local ok, source, file = pcall(readModule, required, path)
+		if not ok then
+			fail(target, tostring(source))
+		end
+		if state.importing[file] then
+			fail(target, "import-macros cycle through " .. file)
+		end
+		state.importing[file] = true
+		local imported: {[string]: Macro} = {}
+		compileRaw(source, file, options, state, imported)
+		state.importing[file] = nil
+		for name, macro in imported do
+			if macros[name] then
+				fail(node, "macro " .. name .. " is already defined")
+			end
+			macros[name] = macro
+		end
+	end
+
+	local function invoke(node: Node, macro: Macro): Node
+		local name = node.items[1].value
+		local previousSite, previousFile = state.site, state.file
+		state.site, state.file = node, path
+		local result = table.pack(pcall(macro, table.unpack(node.items, 2)))
+		state.site, state.file = previousSite, previousFile
+		if not result[1] then
+			local err: any = result[2]
+			if type(err) == "table" and type(err.taro) == "string" then
+				error(err.taro, 0)
+			end
+			fail(node, "macro " .. name .. " failed: " .. (tostring(err):gsub("^taro%-macro:%d+: ", "")))
+		end
+		local value: any = result[2]
+		if value == nil or type(value) == "boolean" or type(value) == "number" or type(value) == "string" then
+			state.site = node
+			value = Macros.helpers(state)[3](value)
+			state.site = previousSite
+		elseif type(value) ~= "table" or type(value.kind) ~= "string" then
+			fail(node, "macro " .. name .. " returned " .. typeof(value) .. "; expected a form")
+		end
+		return value
+	end
+
+	local expandForm: (Node, number) -> Node
+
+	-- Expand macro calls at the head of `node` until it is not one.
+	local function expandHead(node: Node, depth: number): Node
+		local steps = 0
+		while node.kind == "list" and node.items[1] and node.items[1].kind == "symbol" and macros[node.items[1].value] do
+			steps += 1
+			if steps > 1000 or depth > 200 then
+				fail(node, "macro expansion of " .. node.items[1].value .. " does not terminate")
+			end
+			node = invoke(node, macros[node.items[1].value])
+		end
+		return node
+	end
+
+	-- Inside a quasiquote only the unquoted forms are code.
+	local function expandTemplate(node: Node, depth: number): Node
+		if isForm(node, "unquote") or isForm(node, "unquote-splicing") then
+			local copy = table.clone(node)
+			copy.items = table.clone(node.items)
+			if copy.items[2] then
+				copy.items[2] = expandForm(copy.items[2], depth + 1)
+			end
+			return copy
+		elseif #node.items > 0 then
+			local copy = table.clone(node)
+			copy.items = {}
+			for i, item in node.items do
+				copy.items[i] = expandTemplate(item, depth + 1)
+			end
+			return copy
+		end
+		return node
+	end
+
+	function expandForm(node: Node, depth: number): Node
+		node = expandHead(node, depth)
+		if isForm(node, "quote") then
+			return node
+		elseif isForm(node, "quasiquote") then
+			return expandTemplate(node, depth)
+		elseif #node.items > 0 then
+			local copy = table.clone(node)
+			copy.items = {}
+			for i, item in node.items do
+				copy.items[i] = expandForm(item, depth + 1)
+			end
+			return copy
+		end
+		return node
+	end
+
 	local start = 1
 	local native = options and options.native
 	if forms[1] and isForm(forms[1], "native") then
@@ -1313,8 +1541,25 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		native = true
 		start = 2
 	end
+	-- Define and import macros in order, expanding each other top-level form with the macros
+	-- defined before it. A file that ends with a definition returns nil.
+	local expanded: {Node} = {}
+	for i = start, #forms do
+		local node = expandHead(forms[i], 0)
+		if isForm(node, "macro") then
+			defineMacro(node)
+		elseif isForm(node, "import-macros") then
+			importMacros(node)
+		else
+			table.insert(expanded, expandForm(node, 0))
+			continue
+		end
+		if i == #forms and #expanded > 0 then
+			table.insert(expanded, rename(node.items[1], "nil"))
+		end
+	end
 	local header = if native then "--!strict\n--!native\n" else "--!strict\n"
-	return header .. body(forms, start, { ["..."] = varargs }, true) .. "\n"
+	return header .. body(expanded, 1, { ["..."] = varargs }, true) .. "\n"
 end
 
 -- Compile Taro source to a Luau module and a map from generated positions to source positions.

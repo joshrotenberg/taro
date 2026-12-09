@@ -84,6 +84,58 @@ rejects("(local m 1) (local p: my-mod.Point 1)", "expected a Luau type name")
 rejects("(local p: a.b.C 1)", "expected a Luau type name")
 rejects("(export-type Point)", "export-type expects a name and a type")
 rejects("(print (export-type T number))", "export-type requires a body position")
+-- Macros
+check("(macro unless [test ...] `(when (not ,test) ,@...)) (var n 0) (unless false (set n 5)) n", 5)
+check("(macro swap! [a b] `(let [tmp# ,a] (set ,a ,b) (set ,b tmp#))) (var x 1) (var y 2) (local tmp 9) (swap! x y) (+ (* x 100) (* y 10) (- tmp 9))", 210)
+check("(macro answer [] 42) (macro twice [x] `(* 2 ,x)) (twice (answer))", 84)
+check("(macro m [] (list (sym :+) 1 2.5)) (m)", 3.5)
+check("(macro with-it [v ...] `(let [,(sym :it) ,v] ,@...)) (with-it 4 (* it it))", 16)
+check("(macro first [{:items [a]}] a) (first [7 8])", 7)
+check("(macro count [...] (select \"#\" ...)) (count a b c)", 3)
+check("(macro kind [x] (if (sym? x) :sym (list? x) :list (vector? x) :vector (map? x) :map :other)) (.. (kind a) (kind (b)) (kind [c]) (kind {}) (kind 1))", "symlistvectormapother")
+check("(macro q [] `[1 \"s\" :k [nested]]) (# (q))", 4)
+check("(macro dbg [x] `(.. ,(tostring x.value) \"=\" ,x)) (local v 3) (dbg v)", "v=3")
+check("(macro gen [] `(let [a# 1 b# 2] (+ a# b#))) (+ (gen) (gen))", 6)
+check("(macro m []) (m)", nil)
+check("(local a 1) (macro m [] 1)", nil)
+emits("(macro m [] `(let [x# 1] x#)) (m)", "local __taro_g1_x = 1")
+rejects("(print `x)", "quasiquote is only available in a macro body")
+rejects("(print ,x)", "unquote must be inside a quasiquote")
+rejects("(macro bad [] `(let [x 1] x)) (bad)", "a macro template binds x; write x# for a fresh name")
+rejects("(macro m [] 1) (local m 2)", "cannot bind m; it is a macro")
+rejects("(macro m [n] (assert-compile (sym? n) \"m expects a name\" n) n) (m 3)", "case.taro:1:67: m expects a name")
+rejects("(macro boom [] (error \"kaboom\")) (boom)", "macro boom failed: kaboom")
+rejects("(do (macro x [] 1))", "macro must be at the top level of a file")
+rejects("(macro loop [] `(loop)) (loop)", "macro expansion of loop does not terminate")
+rejects("(macro if [] 1)", "cannot define a macro named if; it is a reserved form")
+rejects("(macro m [] 1) (macro m [] 2)", "macro m is already defined")
+rejects("(macro m [] (fn [] 1)) (m)", "macro m returned function; expected a form")
+rejects("(macro m [] `(,@1)) (m)", "unquote-splicing expects an array of forms, got number")
+rejects("(macro m [] `(f ``x)) (m)", "nested quasiquote is not supported")
+rejects("(macro m)", "macro expects a name, a parameter vector and a body")
+rejects("(import-macros :./m)", "import-macros needs a module reader")
+rejects("(print '", "expected a form after '")
+do
+	local files = {
+		["./control.taro"] = "(macro unless [test ...] `(when (not ,test) ,@...))",
+		["./a.taro"] = "(import-macros :./b)",
+		["./b.taro"] = "(import-macros :./a)",
+	}
+	local options = {
+		readModule = function(required, from)
+			local file = required .. ".taro"
+			assert(files[file], "cannot find " .. file)
+			return files[file], file
+		end,
+	}
+	local code = taro.compile("(import-macros :./control) (var n 0) (unless false (set n 2)) n", "case.taro", options)
+	local chunk = loadstring(code)
+	assert(chunk and chunk() == 2, code)
+	local ok, err = pcall(taro.compile, files["./a.taro"], "./a.taro", options)
+	assert(not ok and tostring(err):find("import-macros cycle through ./a.taro", 1, true), tostring(err))
+	ok, err = pcall(taro.compile, "(import-macros :./missing)", "case.taro", options)
+	assert(not ok and tostring(err):find("cannot find ./missing.taro", 1, true), tostring(err))
+end
 -- Loop control
 check("(var n 0) (while true (set n (+ n 1)) (when (= n 3) (break))) n", 3)
 check("(var n 0) (for [i 1 10] (when (= (% i 2) 0) (continue)) (set n (+ n i))) n", 25)

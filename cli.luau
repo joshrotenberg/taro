@@ -103,13 +103,27 @@ local function walk(root: string, skip: string?): {string}
 	return found
 end
 
+-- The source and path of the .taro file an import-macros path names, relative to `from`.
+local function readModule(required: string, from: string): (string, string)
+	if not required:match("^%.%.?/") then
+		error("import-macros expects a relative path such as ./macros, got " .. required, 0)
+	end
+	local base = normalize(join(parent(from), required))
+	for _, candidate in { base .. ".taro", base .. "/init.taro" } do
+		if fs.isFile(candidate) then
+			return fs.readFile(candidate), candidate
+		end
+	end
+	return error("cannot find " .. base .. ".taro", 0)
+end
+
 -- Raises "path:line:column: message" on a read or compile error.
 local function compile(path: string): (string, any)
 	local readable, source = pcall(fs.readFile, path)
 	if not readable then
 		error(path .. ": " .. tostring(source):split("\n")[1], 0)
 	end
-	return taro.compileWithMap(source, path, { native = native })
+	return taro.compileWithMap(source, path, { native = native, readModule = readModule })
 end
 
 local function attempt<T...>(f: () -> T..., cleanup: (() -> ())?): T...

@@ -279,6 +279,33 @@ class CodegenTests(unittest.TestCase):
         self.assertIn("shapes/init.taro:1:9:", result.stderr)
         self.assertFalse(broken.exists())
 
+    def test_macros(self):
+        (self.directory / "control.taro").write_text(
+            '(macro unless [test ...]\n'
+            '  `(when (not ,test) ,@...))\n'
+            '(macro swap! [a b]\n'
+            '  `(let [tmp# ,a] (set ,a ,b) (set ,b tmp#)))\n')
+        main = self.directory / "main.taro"
+        main.write_text(
+            '(import-macros :./control)\n'
+            '(var x: number 1)\n'
+            '(var y: number 2)\n'
+            '(swap! x y)\n'
+            '(unless (> x y) (print "unexpected"))\n'
+            '(print x y)\n')
+        result = run("lune", "run", "cli.luau", "check", main, check=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        out = self.directory / "out"
+        run("lune", "run", "cli.luau", "build", self.directory, "-o", out)
+        run("luau-analyze", out / "main.luau")
+        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "2\t1\n")
+
+        # Diagnostics in expanded code point at the macro call.
+        main.write_text('(import-macros :./control)\n(var s: string "a")\n(var n: number 1)\n(swap! s n)\n')
+        result = run("lune", "run", "cli.luau", "check", main, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{main}:4:", result.stderr)
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):
