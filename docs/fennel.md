@@ -104,7 +104,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | `(length x)` | No | `(# x)` |
 | `lshift`, `rshift`, `band`, `bor`, `bxor`, `bnot` | No | `bit32` library |
 | `(. t k1 k2)` | Same | |
-| `(?. t k1 k2)` nil-safe lookup | No | |
+| `(?. t k1 k2)` nil-safe lookup | Same | Nested `if v ~= nil` tests, so Luau narrows each level |
 | `icollect`, `collect`, `fcollect` | Same | `&into` and `&until` supported. Compiled to loops over temporaries |
 | `accumulate`, `faccumulate` | Same | One accumulator only; Fennel also allows `(a b)` |
 | `(values a b)` | Same | |

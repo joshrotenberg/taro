@@ -34,12 +34,12 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . :: -> ->> -?> -?>> doto :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . ?. :: -> ->> -?> -?>> doto :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
 local blockForms: {[string]: boolean} = {}
-for name in ("do let when while for each icollect collect fcollect accumulate faccumulate set case match -?> -?>> doto"):gmatch("%S+") do
+for name in ("do let when while for each icollect collect fcollect accumulate faccumulate set case match ?. -?> -?>> doto"):gmatch("%S+") do
 	blockForms[name] = true
 end
 local isIdentifier = Types.identifier
@@ -1767,8 +1767,15 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return statement(items[2], env, tail)
 		end
 		local scope = table.clone(env)
-		local first = temporarySymbol(scope, node)
-		local lines = { "local " .. first.value .. " = " .. emit(items[2], env) }
+		-- A local that cannot change is tested directly; anything else is saved first.
+		local start = emit(items[2], env)
+		local first, tested = items[2], unmarked(start)
+		local lines: {string} = {}
+		if items[2].kind ~= "symbol" or not plainName(tested) or not pure(items[2], env, start) then
+			first = temporarySymbol(scope, node)
+			tested = first.value
+			table.insert(lines, "local " .. first.value .. " = " .. start)
+		end
 		local function step(i: number, value: Node): string
 			local call = threadStep(items[i], value, op == "-?>>")
 			if i == #items then
@@ -1785,7 +1792,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			table.insert(prelude, block("if " .. result.value .. " ~= nil then", step(i + 1, result)))
 			return table.concat(prelude, "\n")
 		end
-		table.insert(lines, block("if " .. first.value .. " ~= nil then", step(3, first)))
+		table.insert(lines, block("if " .. tested .. " ~= nil then", step(3, first)))
 		if tail == true then
 			table.insert(lines, "return nil")
 		end
@@ -1931,6 +1938,20 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return statement(threaded(node), env, tail)
 		elseif op == "-?>" or op == "-?>>" then
 			return maybeThread(node, env, tail)
+		elseif op == "?." then
+			-- (?. t a b) is (-?> t (. a) (. b)).
+			if #node.items < 3 then
+				fail(node, "?. expects a table and at least one key")
+			end
+			local function form(items: {Node}): Node
+				return { kind = "list", value = "", items = items, line = node.line, column = node.column }
+			end
+			local head = rename(node.items[1], "-?>")
+			local chain: {Node} = { head, node.items[2] }
+			for i = 3, #node.items do
+				table.insert(chain, form({ rename(node.items[1], "."), node.items[i] }))
+			end
+			return maybeThread(form(chain), env, tail)
 		elseif op == "doto" then
 			local code, value = doto(node, env)
 			return finish(code, value)
@@ -2096,7 +2117,12 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end)
 			local result = prefixExpression(parts[1])
 			for i = 2, #parts do
-				result ..= "[" .. parts[i] .. "]"
+				-- A string key that is an identifier is written as a field, t.name.
+				local key = items[i + 1]
+				local name = if key.kind == "string" then key.value
+					elseif key.kind == "symbol" and key.value:match("^:.") then key.value:sub(2)
+					else nil
+				result ..= if name and isIdentifier(name) then "." .. name else "[" .. parts[i] .. "]"
 			end
 			return result
 		elseif op == "values" then
