@@ -92,6 +92,14 @@ const cases = [
   ["(local f: (-> [number] number) g)", "->", "keyword.operator.taro"],
   ["(type-alias U (| A B))", "|", "keyword.operator.type.taro"],
   ["(local b: (of Box number) x)", "of", "keyword.operator.type.taro"],
+  ["(map #(+ $1 1) xs)", "#", "keyword.operator.macro.taro"],
+  ["(map #(+ $1 1) xs)", "$1", "variable.parameter.hash.taro"],
+  ["(map #(+ $1 1) xs)", "+", "keyword.operator.taro"],
+  ["(f #$.name)", "$", "variable.parameter.hash.taro"],
+  ["(f #(g $...))", "$...", "variable.parameter.hash.taro"],
+  ["(# xs)", "#", "keyword.operator.taro"],
+  ["(#(* $ 2) x)", "#", "keyword.operator.macro.taro"],
+  ["(#(* $ 2) x)", "*", "keyword.operator.taro"],
 ];
 
 for (const [source, text, scope] of cases) {

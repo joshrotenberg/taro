@@ -39,7 +39,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | String escapes | Same | Luau escapes: `\u{...}`, `\z`, `\xNN`, `\ddd` |
 | `a.b.c` symbol indexing | Same | |
 | `obj:method` symbol calls, `(obj:m)` | Same | |
-| `#(+ $1 1)` hash functions | No | |
+| `#(+ $1 1)` hash functions | Same | Arguments cannot be annotated |
 | `` ` `` `,` `,@` `'` | Same | Only inside a macro body |
 | Docstrings on `fn` | Same | A named function keeps the docstring as a `---` comment in the generated Luau |
 | Metadata on `fn`, such as `{:fnl/arglist [...]}` | No | |

@@ -3,7 +3,7 @@
 -- otherwise the formatter only changes whitespace within and at the start of lines:
 --   * each line is indented by the forms open at its start;
 --   * tokens on a line are separated by one space, with none just inside brackets or
---     after a quote prefix;
+--     after a quote prefix or `#`;
 --   * closing brackets at the start of a line move to the end of the line before;
 --   * runs of blank lines become one, and the file ends with one newline.
 -- Strings and comments are kept verbatim, apart from trailing whitespace after a comment.
@@ -52,7 +52,8 @@ local function tokenize(source: string): {Token}
 		elseif ch == "," and source:sub(offset + 1, offset + 1) == "@" then
 			add("prefix", ",@")
 			offset += 2
-		elseif ch == "'" or ch == "`" or ch == "," then
+		elseif ch == "'" or ch == "`" or ch == ","
+			or ch == "#" and not source:sub(offset + 1, offset + 1):match("^[%s%)%]};]?$") then
 			add("prefix", ch)
 			offset += 1
 		elseif ch == '"' then

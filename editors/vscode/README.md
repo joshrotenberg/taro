@@ -42,6 +42,7 @@ The command runs in the document's workspace folder. If the document does not pa
 | Keyword strings `:name`, strings and escapes, invalid escapes such as `\q` | `constant.other.keyword`, `string.quoted.double`, `constant.character.escape`, `invalid.illegal` |
 | Numbers, `true`, `false`, `nil`, `...`, `self` | `constant.numeric`, `constant.language`, `variable.language` |
 | `@native`, `&`, `&as`, `&into`, `&until`, quote and unquote | `storage.modifier.attribute`, `keyword.other`, `keyword.operator.macro` |
+| `#` before a hash function, and its arguments `$`, `$1` to `$9`, `$...` | `keyword.operator.macro`, `variable.parameter.hash` |
 | `; comments` | `comment.line.semicolon` |
 
 The grammar is a TextMate grammar, `syntaxes/taro.tmLanguage.json`, so editors that read TextMate grammars, such as Sublime Text, can use it too.

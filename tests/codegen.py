@@ -220,6 +220,18 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["7", "nil", "nil", "#007", "x,y", "8", "nil"])
 
+    def test_hash_functions(self):
+        # A typed slot gives a hash function's arguments their types (#38).
+        target = self.compile("""
+            (local inc: (-> [number] number) #(+ $1 1))
+            (fn apply [f: (-> [number] number) x: number] -> number (f x))
+            (fn map [xs: [number] f: (-> [number] number)] -> [number]
+              (icollect [_ x (ipairs xs)] (f x)))
+            (print (inc 1) (apply #(* $ 2) 5) (table.concat (map [1 2 3] #(+ $1 10)) ","))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["2", "10", "11,12,13"])
+
     def test_literals(self):
         target = self.compile(r"""
             (local mask: number 0xff_ff)

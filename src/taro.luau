@@ -34,7 +34,7 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each icollect collect fcollect accumulate faccumulate break continue case match values native type-alias export-type macro import-macros quote quasiquote unquote unquote-splicing hashfn not # . ?. :: -> ->> -?> -?>> doto tset length not= comment :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -304,6 +304,12 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 
 	local function bind(node: Node, env: Env, mutable: boolean): string
 		local name = node.value
+		if node.hash then
+			-- $1 to $9 cannot be written as binding names, so they cannot collide with others.
+			local target = "__taro_arg" .. name:sub(2)
+			env[name] = { target = target, mutable = mutable }
+			return target
+		end
 		if node.kind ~= "symbol" or literals[name] or not name:match("^[A-Za-z_][A-Za-z_0-9?!%-]*$") then
 			fail(node, "expected a binding name")
 		end
@@ -2354,9 +2360,67 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return node
 	end
 
+	-- (hashfn form), written #form, is (fn [$1 ... $n] form) for the highest $n in form, or
+	-- (fn [...] form) when form uses $.... `$` means $1, and `$1.x` and `$1:m` index it.
+	-- The body is expanded first, so a nested #(...) is already a fn whose arguments are
+	-- marked as its own.
+	local function hashFunction(node: Node, body: Node): Node
+		local used, varargs = 0, false
+		local function argument(at: Node, index: number, rest: string): Node
+			local copy = rename(at, "$" .. index .. rest)
+			copy.hash = true
+			return copy
+		end
+		local function walk(at: Node): Node
+			if at.kind == "symbol" then
+				if at.hash then
+					return at
+				elseif at.value == "$..." then
+					varargs = true
+					return rename(at, "...")
+				end
+				local digit, rest = at.value:match("^%$([1-9]?)(.*)$")
+				if digit and rest and (rest == "" or rest:match("^[.:][^.:]")) then
+					local index = tonumber(digit) or 1
+					used = math.max(used, index)
+					return argument(at, index, rest)
+				end
+				return at
+			elseif #at.items == 0 or isForm(at, "quote") or isForm(at, "quasiquote") then
+				return at
+			end
+			local copy = table.clone(at)
+			copy.items = {}
+			for i, item in at.items do
+				copy.items[i] = walk(item)
+			end
+			return copy
+		end
+		body = walk(body)
+		if varargs and used > 0 then
+			fail(node, "#(...) cannot use both $... and numbered arguments")
+		end
+		local params: {Node} = {}
+		for index = 1, used do
+			table.insert(params, argument(node.items[1], index, ""))
+		end
+		if varargs then
+			table.insert(params, rename(node.items[1], "..."))
+		end
+		local vector: Node = { kind = "vector", value = "", items = params, line = node.line, column = node.column }
+		local fnNode = table.clone(node)
+		fnNode.items = { rename(node.items[1], "fn"), vector, body }
+		return fnNode
+	end
+
 	function expandForm(node: Node, depth: number): Node
 		node = expandHead(node, depth)
-		if isForm(node, "quote") then
+		if isForm(node, "hashfn") then
+			if #node.items ~= 2 then
+				fail(node, "hashfn expects one form")
+			end
+			return hashFunction(node, expandForm(node.items[2], depth + 1))
+		elseif isForm(node, "quote") then
 			return node
 		elseif isForm(node, "quasiquote") then
 			return expandTemplate(node, depth)

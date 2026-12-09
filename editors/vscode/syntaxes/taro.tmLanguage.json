@@ -17,6 +17,7 @@
         { "include": "#colon" },
         { "include": "#number" },
         { "include": "#constant" },
+        { "include": "#hash-argument" },
         { "include": "#pattern-marker" },
         { "include": "#attribute" },
         { "include": "#annotation" },
@@ -109,11 +110,11 @@
       }
     },
     "head-special": {
-      "match": "\\G\\s*(if|when|do|let|set|tset|while|for|each|icollect|collect|fcollect|accumulate|faccumulate|break|continue|case|match|where|values|doto|comment|native|quote|quasiquote|unquote|unquote-splicing|import-macros)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "match": "\\G\\s*(if|when|do|let|set|tset|while|for|each|icollect|collect|fcollect|accumulate|faccumulate|break|continue|case|match|where|values|doto|comment|native|quote|quasiquote|unquote|unquote-splicing|import-macros|hashfn)(?=[\\s()\\[\\]{};\"'`,]|$)",
       "captures": { "1": { "name": "keyword.control.taro" } }
     },
     "head-operator": {
-      "match": "\\G\\s*(\\+|-|\\*|//|/|%|\\^|\\.\\.|=|~=|not=|<=|<|>=|>|and|or|not|#|length|\\.|\\?\\.|::|:|->>|->|-\\?>>|-\\?>)(?=[\\s()\\[\\]{};\"'`,]|$)",
+      "match": "\\G\\s*(\\+|-|\\*|//|/|%|\\^|\\.\\.|=|~=|not=|<=|<|>=|>|and|or|not|#(?=[\\s)\\]};]|$)|length|\\.|\\?\\.|::|:|->>|->|-\\?>>|-\\?>)(?=[\\s()\\[\\]{};\"'`,]|$)",
       "captures": { "1": { "name": "keyword.operator.taro" } }
     },
     "head-type-operator": {
@@ -129,12 +130,16 @@
       "captures": { "1": { "name": "support.function.library.taro" } }
     },
     "head-call": {
-      "match": "\\G\\s*(?!(?:true|false|nil|_)(?=[\\s()\\[\\]{};\"'`,]|$))([^\\s()\\[\\]{};\"'`,:0-9][^\\s()\\[\\]{};\"'`,]*)",
+      "match": "\\G\\s*(?!(?:true|false|nil|_)(?=[\\s()\\[\\]{};\"'`,]|$))([^\\s()\\[\\]{};\"'`,:0-9#][^\\s()\\[\\]{};\"'`,]*)",
       "captures": { "1": { "name": "entity.name.function.call.taro" } }
     },
     "quote": {
-      "match": ",@|['`,]",
+      "match": ",@|['`,]|(?<![^\\s()\\[\\]{};\"'`,@])#(?![\\s)\\]};]|$)",
       "name": "keyword.operator.macro.taro"
+    },
+    "hash-argument": {
+      "match": "(?<![^\\s()\\[\\]{};\"'`,#])\\$(?:[1-9]|\\.\\.\\.)?(?=[.:]|[\\s()\\[\\]{};\"'`,]|$)",
+      "name": "variable.parameter.hash.taro"
     },
     "keyword-string": {
       "match": "(?<![^\\s()\\[\\]{};\"'`,])(:)([^\\s()\\[\\]{};\"'`,]+)",
