@@ -15,6 +15,15 @@ local function typeName(name: string): boolean
 	return identifier(name) and name ~= "typeof"
 end
 
+-- A type name, or one exported from a required module: geo.Point.
+local function typeReference(name: string): boolean
+	local module, member = name:match("^([^.]+)%.([^.]+)$")
+	if module and member then
+		return identifier(module) and typeName(member)
+	end
+	return typeName(name)
+end
+
 -- `results` allows a type pack such as (values number string), as in a return type.
 local function emit(node: Node, path: string, results: boolean?): string
 	local function fail(at: Node, message: string): never
@@ -62,7 +71,7 @@ local function emit(node: Node, path: string, results: boolean?): string
 			if optional then
 				name = name:sub(1, -2)
 			end
-			if not typeName(name) and name ~= "nil" and name ~= "true" and name ~= "false" then
+			if not typeReference(name) and name ~= "nil" and name ~= "true" and name ~= "false" then
 				return fail(at, "expected a Luau type name")
 			end
 			return name .. (if optional then "?" else "")
@@ -120,7 +129,7 @@ local function emit(node: Node, path: string, results: boolean?): string
 				table.insert(parts, visit(items[i]))
 			end
 			return "(" .. table.concat(parts, " " .. head.value .. " ") .. ")"
-		elseif head.value == "of" and #items >= 3 and items[2].kind == "symbol" and typeName(items[2].value) then
+		elseif head.value == "of" and #items >= 3 and items[2].kind == "symbol" and typeReference(items[2].value) then
 			for i = 3, #items do
 				table.insert(parts, visit(items[i]))
 			end

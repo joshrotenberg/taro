@@ -19,7 +19,7 @@ local binaryOnly: {[string]: boolean} = { ["="] = true, ["~="] = true, ["<"] = t
 local literals: {[string]: boolean} = { ["nil"] = true, ["true"] = true, ["false"] = true }
 -- Heads with compiler meaning. Every other list is a call.
 local special: {[string]: boolean} = {}
-for name in ("if when fn do let local var set while for each break continue case match values native type-alias not # . :: -> :"):gmatch("%S+") do
+for name in ("if when fn do let local var set while for each break continue case match values native type-alias export-type not # . :: -> :"):gmatch("%S+") do
 	special[name] = true
 end
 -- Statement forms that need a function body when they appear inside an expression.
@@ -68,7 +68,7 @@ local function simple(node: Node): boolean
 		return true
 	end
 	local op = head.value
-	if blockForms[op] or op == "local" or op == "var" or op == "type-alias" then
+	if blockForms[op] or op == "local" or op == "var" or op == "type-alias" or op == "export-type" then
 		return false
 	elseif op == "values" then
 		return #node.items == 2
@@ -1002,15 +1002,16 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 		local op = if node.kind == "list" and node.items[1] and node.items[1].kind == "symbol" then node.items[1].value else ""
 		local declared = if op == "fn" then fnName(node) else nil
 
-		if op == "type-alias" then
+		if op == "type-alias" or op == "export-type" then
 			if #node.items ~= 3 or node.items[2].kind ~= "symbol" then
-				fail(node, "type-alias expects a name and a type")
+				fail(node, op .. " expects a name and a type")
 			end
 			local name, generics = declarationName(node.items[2])
 			if not Types.typeName(name.value) then
 				fail(name, "invalid type alias name")
 			end
-			return finish("type " .. name.value .. generics .. " = " .. Types.emit(node.items[3], path), "nil")
+			local keyword = if op == "export-type" then "export type " else "type "
+			return finish(keyword .. name.value .. generics .. " = " .. Types.emit(node.items[3], path), "nil")
 		elseif op == "local" or op == "var" then
 			if #node.items < 3 then
 				fail(node, op .. " expects a name and a value")
@@ -1145,7 +1146,7 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 				fail(node, "values with other than one value must be in tail position or bound with (local (a b) ...)")
 			end
 			return emit(items[2], env)
-		elseif op == "local" or op == "var" or op == "type-alias" then
+		elseif op == "local" or op == "var" or op == "type-alias" or op == "export-type" then
 			fail(node, op .. " requires a body position")
 		elseif op == "native" then
 			fail(node, "(native) must be the first form in the file")
@@ -1155,6 +1156,11 @@ local function compileRaw(source: string, filename: string?, options: Options?):
 			return emit(threaded(node), env)
 		elseif infix[op] or op == "not" or op == "#" then
 			return operation(node, env, op)
+		end
+		-- require returns one value, and luau-analyze only sees a module's exported types
+		-- through a bare require("path") call.
+		if op == "require" and not env.require then
+			return mark(node) .. call(node, env)
 		end
 		-- Parenthesize calls so a final argument or table element stays single-valued.
 		return "(" .. mark(node) .. call(node, env) .. ")"

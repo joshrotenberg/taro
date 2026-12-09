@@ -58,11 +58,20 @@ luau --codegen words.luau
 bad.taro:6:10: TypeError: Expected this to be 'number', but got 'string'
 ```
 
-`lune run cli.luau --native file.taro` adds `--!native` to the whole module. From Luau, call `require("./src/taro").compile(source, filename)`.
+For a project of several modules, `build` compiles every `.taro` file under a directory into a mirrored tree of `.luau` files, and `check` also accepts a directory:
+
+```sh
+lune run cli.luau check examples/inventory
+lune run cli.luau build examples/inventory -o out
+luau out/main.luau
+# stock = 35
+```
+
+`--native` adds `--!native` to each module. From Luau, call `require("./src/taro").compile(source, filename)`.
 
 ## Language
 
-Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `when`, `do`, `while`, `for`, `each`, method calls, threading with `->`, destructuring, pattern matching with `case` and `match`, varargs and multiple values. See the [language reference](docs/reference.md) for every form and type.
+Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `when`, `do`, `while`, `for`, `each`, method calls, threading with `->`, destructuring, pattern matching with `case` and `match`, varargs, multiple values and modules. See the [language reference](docs/reference.md) for every form and type.
 
 | Taro | Luau |
 | --- | --- |
@@ -71,16 +80,11 @@ Taro covers a Fennel-inspired core: `fn`, `let`, `local`, `var`, `set`, `if`, `w
 | `(each [k v (pairs t)] ...)` | `for k, v in pairs(t) do ... end` |
 | `(s:upper)` | `s:upper()` |
 | `(fn M.new [] ...)` | `function M.new() ... end` |
+| `(local geo (require :./geo))` | `local geo = require("./geo")` |
 
 ## Roadmap
 
-Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). The [v0.1 milestone](https://github.com/joshrotenberg/taro/milestone/1) targets small multi-file programs:
-
-| Issue | Topic |
-| --- | --- |
-| [#10](https://github.com/joshrotenberg/taro/issues/10) | Multi-file builds and `require` |
-
-Later: macros ([#5](https://github.com/joshrotenberg/taro/issues/5)), closure-free expression codegen ([#9](https://github.com/joshrotenberg/taro/issues/9)), CLI and binary releases ([#11](https://github.com/joshrotenberg/taro/issues/11)), editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
+Work is tracked in [issues](https://github.com/joshrotenberg/taro/issues). Next: macros ([#5](https://github.com/joshrotenberg/taro/issues/5)), closure-free expression codegen ([#9](https://github.com/joshrotenberg/taro/issues/9)), CLI and binary releases ([#11](https://github.com/joshrotenberg/taro/issues/11)), editor support ([#12](https://github.com/joshrotenberg/taro/issues/12)).
 
 ## Contributing
 

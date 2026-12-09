@@ -1,0 +1,10 @@
+; Build with: lune run cli.luau build examples/inventory -o out/inventory
+(local item (require :./item))
+
+(local stock: [item.Item]
+  [(item.new :pen 2 10) (item.new :ink 5 3)])
+
+(var sum 0)
+(each [_ entry (ipairs stock)]
+  (set sum (+ sum (item.total entry))))
+(print (string.format "stock = %d" sum))

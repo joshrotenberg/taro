@@ -5,62 +5,317 @@ local taro = require("./src/taro")
 
 local usage = [[
 Usage:
-  lune run cli.luau [--native] <file.taro>        Print the compiled Luau module
-  lune run cli.luau check [--native] <file.taro>  Type-check with luau-analyze, reporting .taro positions
+  lune run cli.luau [--native] <file.taro>             Print the compiled Luau module
+  lune run cli.luau build [--native] <src> -o <out>    Compile a file, or every .taro file under a directory
+  lune run cli.luau check [--native] <file-or-dir>     Type-check with luau-analyze, reporting .taro positions
 ]]
 
-local args = table.clone(process.args)
-if #args == 1 and args[1] == "--help" then
-	stdio.write(usage)
-	return
-end
-local command = "build"
-if args[1] == "check" then
-	command = "check"
-	table.remove(args, 1)
-end
-local native = args[1] == "--native"
-if native then
-	table.remove(args, 1)
-end
-local path = args[1]
-if #args ~= 1 or path:sub(1, 2) == "--" then
-	stdio.ewrite(usage)
-	process.exit(2)
-end
-local readable, source = pcall(fs.readFile, path)
-if not readable then
-	stdio.ewrite(path .. ": " .. tostring(source):split("\n")[1] .. "\n")
-	process.exit(1)
-end
-local ok, result, map = pcall(taro.compileWithMap, source, path, { native = native })
-if not ok then
-	stdio.ewrite(tostring(result) .. "\n")
-	process.exit(1)
-end
-if command == "build" then
-	stdio.write(result)
-	return
+local function exitWith(message: string, code: number): never
+	stdio.ewrite(message .. "\n")
+	return process.exit(code)
 end
 
--- Analyze the output beside the source, so relative requires and .luaurc files still apply.
-local directory, name = path:match("^(.-)([^/\\]+)$")
-local target = (directory or "") .. "." .. (name or path) .. ".check.luau"
-fs.writeFile(target, result)
-local analyzed = process.exec("luau-analyze", { "--formatter=gnu", target })
-pcall(fs.removeFile, target)
+-- Arguments
+local args = table.clone(process.args)
+local command = "print"
+if args[1] == "build" or args[1] == "check" then
+	command = table.remove(args, 1) :: string
+end
+local native = false
+local output: string? = nil
+local given: string? = nil
+local i = 1
+while i <= #args do
+	local arg = args[i]
+	if arg == "--help" then
+		stdio.write(usage)
+		process.exit(0)
+	elseif arg == "--native" then
+		native = true
+	elseif arg == "-o" and command == "build" and args[i + 1] and not output then
+		output = args[i + 1]
+		i += 1
+	elseif arg:sub(1, 1) == "-" or given then
+		exitWith(usage, 2)
+	else
+		given = arg
+	end
+	i += 1
+end
+if not given or (command == "build") ~= (output ~= nil) then
+	exitWith(usage, 2)
+end
+
+-- Resolves "." and ".." segments, keeping leading ".." of a relative path.
+local function normalize(path: string): string
+	local absolute = path:sub(1, 1) == "/"
+	local parts: {string} = {}
+	for _, part in path:split("/") do
+		if part == ".." and #parts > 0 and parts[#parts] ~= ".." then
+			table.remove(parts)
+		elseif part == ".." and not absolute then
+			table.insert(parts, part)
+		elseif part ~= "." and part ~= "" and part ~= ".." then
+			table.insert(parts, part)
+		end
+	end
+	local joined = table.concat(parts, "/")
+	return if absolute then "/" .. joined else (if joined == "" then "." else joined)
+end
+
+-- Paths use forward slashes, without "." segments or a trailing slash.
+local function trim(path: string): string
+	return normalize((path:gsub("\\", "/")))
+end
+
+local function join(directory: string, name: string): string
+	return if directory == "" or directory == "." then name else directory .. "/" .. name
+end
+
+local function parent(path: string): string
+	return path:match("^(.*)/[^/]*$") or "."
+end
+
+local function luauName(path: string): string
+	return (path:gsub("%.taro$", ".luau"))
+end
+
+-- Files under root, relative to it, in sorted order. Skips hidden entries and the
+-- directory `skip`.
+local function walk(root: string, skip: string?): {string}
+	local found: {string} = {}
+	local function visit(relative: string)
+		local names = fs.readDir(join(root, relative))
+		table.sort(names)
+		for _, name in names do
+			local path = join(relative, name)
+			local full = join(root, path)
+			if name:sub(1, 1) == "." or full == skip then
+				continue
+			elseif fs.isDir(full) then
+				visit(path)
+			else
+				table.insert(found, path)
+			end
+		end
+	end
+	visit("")
+	return found
+end
+
+-- Raises "path:line:column: message" on a read or compile error.
+local function compile(path: string): (string, any)
+	local readable, source = pcall(fs.readFile, path)
+	if not readable then
+		error(path .. ": " .. tostring(source):split("\n")[1], 0)
+	end
+	return taro.compileWithMap(source, path, { native = native })
+end
+
+local function attempt<T...>(f: () -> T..., cleanup: (() -> ())?): T...
+	local result = table.pack(pcall(f))
+	if not result[1] then
+		if cleanup then
+			cleanup()
+		end
+		exitWith(tostring(result[2]), 1)
+	end
+	return table.unpack(result, 2, result.n)
+end
+
+local input = trim(given :: string)
+local isDirectory = fs.isDir(input)
+
+if command == "print" then
+	stdio.write((attempt(function()
+		return (compile(input))
+	end)))
+	process.exit(0)
+end
+
+if command == "build" then
+	local out = trim(output :: string)
+	local built = attempt(function()
+		if not isDirectory then
+			local code = compile(input)
+			fs.writeDir(parent(out))
+			fs.writeFile(out, code)
+			return 1
+		end
+		-- Compile everything before writing, so a compile error leaves no partial build.
+		-- Luau files are copied, so that the output tree runs on its own.
+		local files: {{target: string, code: string}} = {}
+		local origins: {[string]: string} = {}
+		local count = 0
+		local function add(source: string, target: string, code: string)
+			if origins[target] then
+				error(("%s: %s would also be written by %s"):format(source, target, origins[target]), 0)
+			end
+			origins[target] = source
+			table.insert(files, { target = target, code = code })
+		end
+		for _, relative in walk(input, out) do
+			local source = join(input, relative)
+			if relative:match("%.taro$") then
+				add(source, join(out, luauName(relative)), (compile(source)))
+				count += 1
+			elseif relative:match("%.luau?$") then
+				add(source, join(out, relative), fs.readFile(source))
+			end
+		end
+		for _, file in files do
+			fs.writeDir(parent(file.target))
+			fs.writeFile(file.target, file.code)
+		end
+		return count
+	end)
+	stdio.ewrite(("compiled %d .taro file%s to %s\n"):format(built, if built == 1 then "" else "s", out))
+	process.exit(0)
+end
+
+-- check: compile the checked files and every module they reach through relative requires
+-- into a hidden mirror, so that requires between .taro modules resolve. The mirror sits in
+-- the closest directory holding all of them, so .luaurc files there and above still apply.
+
+
+-- The module file a relative require names, as Luau resolves it, or nil. In an init
+-- module, "./" names siblings of its directory and "@self/" names its own directory.
+local function resolve(from: string, required: string): string?
+	local directory = parent(from)
+	local init = from:match("[^/]+$"):match("^init%.") ~= nil
+	if required:sub(1, 6) == "@self/" then
+		if not init then
+			return nil
+		end
+		required = "./" .. required:sub(7)
+	elseif init then
+		directory = parent(directory)
+	end
+	local base = normalize(join(directory, required))
+	for _, suffix in { ".taro", ".luau", ".lua", "/init.taro", "/init.luau", "/init.lua" } do
+		if fs.isFile(base .. suffix) then
+			return base .. suffix
+		end
+	end
+	return nil
+end
+
+local seeds: {string} = {}
+if isDirectory then
+	for _, relative in walk(input) do
+		if relative:match("%.taro$") then
+			table.insert(seeds, normalize(join(input, relative)))
+		end
+	end
+else
+	seeds = { normalize(input) }
+end
+if #seeds == 0 then
+	exitWith(input .. ": no .taro files to check", 1)
+end
+
+-- Compile each seed and follow relative requires from the generated and copied code.
+local modules: {{path: string, code: string, map: any}} = {}
+local seen: {[string]: boolean} = {}
+attempt(function()
+	local queue = table.clone(seeds)
+	while #queue > 0 do
+		local path = table.remove(queue, 1) :: string
+		if seen[path] then
+			continue
+		end
+		seen[path] = true
+		local code, map
+		if path:match("%.taro$") then
+			code, map = compile(path)
+		else
+			code = fs.readFile(path)
+		end
+		table.insert(modules, { path = path, code = code, map = map })
+		for required in code:gmatch('require%("([^"]*)"%)') do
+			local found = if required:match("^%.%.?/") or required:match("^@self/") then resolve(path, required) else nil
+			if found then
+				table.insert(queue, found)
+			end
+		end
+	end
+end)
+
+-- The deepest directory holding every module and the checked directory, found from
+-- absolute paths so that relative paths climbing above the working directory work.
+local function absolute(path: string): string
+	return if path:sub(1, 1) == "/" then normalize(path) else normalize(join(trim(process.cwd), path))
+end
+local common: {string}? = nil
+local function include(directory: string)
+	local parts = absolute(directory):split("/")
+	if not common then
+		common = parts
+		return
+	end
+	local length = 0
+	while length < #common and length < #parts and common[length + 1] == parts[length + 1] do
+		length += 1
+	end
+	common = table.move(common, 1, length, 1, {})
+end
+for _, module in modules do
+	include(parent(module.path))
+end
+if isDirectory then
+	include(input)
+end
+local root = table.concat(common :: {string}, "/")
+if root == "" then
+	root = "/"
+end
+local mirror = join(root, ".taro-check")
+local function cleanup()
+	if fs.isDir(mirror) then
+		fs.removeDir(mirror)
+	end
+end
+cleanup()
+
+local sources: {[string]: {path: string, map: any}} = {}
+local targets: {string} = {}
+local checked: {[string]: boolean} = {}
+for _, seed in seeds do
+	checked[seed] = true
+end
+attempt(function()
+	for _, module in modules do
+		local relative = absolute(module.path):sub(if root == "/" then 2 else #root + 2)
+		local target = join(mirror, luauName(relative))
+		fs.writeDir(parent(target))
+		fs.writeFile(target, module.code)
+		sources[target] = { path = module.path, map = module.map }
+		if checked[module.path] then
+			table.insert(targets, target)
+		end
+	end
+end, cleanup)
+
+local analyzerArgs = { "--formatter=gnu" }
+for _, target in targets do
+	table.insert(analyzerArgs, target)
+end
+local analyzed = process.exec("luau-analyze", analyzerArgs)
+cleanup()
 
 -- luau-analyze --formatter=gnu prints "file:line.column-line.column: Kind: message".
-local base = target:match("[^/\\]+$") :: string
 local report = analyzed.stdout .. analyzed.stderr
 for _, line in report:split("\n") do
 	local file, row, column, message = line:match("^(.-):(%d+)%.(%d+)%-%d+%.%d+: (.*)$")
-	if file and row and column and message and file:sub(-#base) == base then
-		local sourceLine, sourceColumn = taro.locate(map, tonumber(row) :: number, tonumber(column) :: number)
+	local source = if file then sources[(file:gsub("^%./", ""))] else nil
+	if source and row and column and message and not source.map then
+		line = ("%s:%s:%s: %s"):format(source.path, row, column, message)
+	elseif source and row and column and message then
+		local sourceLine, sourceColumn = taro.locate(source.map, tonumber(row) :: number, tonumber(column) :: number)
 		if sourceLine then
-			line = ("%s:%d:%d: %s"):format(path, sourceLine, sourceColumn, message)
+			line = ("%s:%d:%d: %s"):format(source.path, sourceLine, sourceColumn, message)
 		else
-			line = ("%s: %s"):format(path, message)
+			line = ("%s: %s"):format(source.path, message)
 		end
 	end
 	if line ~= "" then
