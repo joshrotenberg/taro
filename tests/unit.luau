@@ -128,6 +128,7 @@ do
 		["./other-control.taro"] = "(macro unless [test ...] `(if ,test nil (do ,@...)))",
 		["./uses-control.taro"] = "(import-macros :./control) (macro never [...] `(unless true ,@...))",
 		["./outer.taro"] = "(import-macros :./inner) (macro outer [x] `(inner ,x)) (macro named [] `(,(sym :inner) 1))",
+		["./aliased.taro"] = "(import-macros c :./control) (macro guard [x v] `(c.unless ,x ,v))",
 		["./shared.taro"] = [[
 (macros
   (let [wrap (fn [op x] `(,(sym op) ,x 1))]
@@ -171,6 +172,33 @@ do
 	assert(not conflict[1] and tostring(conflict[2]):find("macro unless is already defined", 1, true), tostring(conflict[2]))
 	-- Macros defined with (macros ...) share helper functions and can be imported.
 	assert(run("(import-macros :./shared) (+ (inc 1) (dec 10))") == 11)
+	-- Fennel's binding/module pairs (#72).
+	assert(run("(import-macros {: unless} :./control) (var n 0) (unless false (set n 4)) n") == 4)
+	assert(run("(import-macros {:unless my-unless} :./control) (var n 0) (my-unless false (set n 5)) n") == 5)
+	assert(run("(import-macros {: inc :dec down} :./shared {: unless} :./control) (var n (down (inc 7))) (unless false (set n (+ n 1))) n") == 8)
+	assert(run("(import-macros c :./control) (var n 0) (c.unless false (set n 6)) n") == 6)
+	assert(run("(import-macros {: guard} :./aliased) (guard false 7)") == 7)
+	assert(run("(import-macros {: unless} :./control) (import-macros :./control) (var n 0) (unless false (set n 1)) n") == 1)
+	-- Only the named macros are imported.
+	local only = taro.compile("(import-macros {: never} :./uses-control) (local unless print) (never 1)", "case.taro", options)
+	assert(only:find("local unless = print", 1, true), only)
+	local renamed = taro.compile("(import-macros {:unless my-unless} :./control) (local unless 1)", "case.taro", options)
+	assert(renamed:find("local unless = 1", 1, true), renamed)
+	local function importRejects(source, message)
+		local result = { pcall(taro.compile, source, "case.taro", options) }
+		assert(not result[1] and tostring(result[2]):find(message, 1, true), tostring(result[2]))
+	end
+	importRejects("(import-macros {: nope} :./control)", "case.taro:1:19: module ./control does not define macro nope")
+	importRejects("(import-macros {:nope n} :./control)", "case.taro:1:17: module ./control does not define macro nope")
+	importRejects("(import-macros {: unless} :./control :./shared)", "binding and module path pairs")
+	importRejects("(import-macros [unless] :./control)", "case.taro:1:16: import-macros expects a {: name} table or a name before each module path")
+	importRejects("(import-macros {:unless if} :./control)", "cannot define a macro named if; it is a reserved form")
+	importRejects("(macro m [] 1) (import-macros {:unless m} :./control)", "macro m is already defined")
+	importRejects("(import-macros {:unless 1} :./control)", "expected a name to bind the macro to")
+	importRejects("(import-macros {1 x} :./control)", "expected a macro name, such as :unless")
+	importRejects("(import-macros {} :./control)", "import-macros expects {: name} or {:name local-name} pairs")
+	importRejects("(import-macros nil :./control)", "expected a name to bind the macro module to")
+	importRejects("(import-macros {: unless} 3)", "import-macros expects a module path")
 end
 -- Macro conveniences (#41)
 check("(macros {:double (fn [x] `(* 2 ,x)) :triple (fn [x] `(* 3 ,x))}) (+ (double 1) (triple 1))", 5)

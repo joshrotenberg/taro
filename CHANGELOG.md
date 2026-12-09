@@ -35,6 +35,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 
 ### Added
 
+- Fennel's `import-macros` bindings: `(import-macros {: unless :swap! swap} :./control)` imports only the named macros, optionally renamed, `(import-macros c :./control)` makes `(c.unless ...)` expand, and one form can take several binding and path pairs. ([#72](https://github.com/joshrotenberg/taro/issues/72))
 - `accumulate` and `faccumulate` take several accumulators as a list, `(accumulate [(lo hi) (values 0 0) ...] (values ...))`, and give them all in tail position and to a multiple binding. ([#71](https://github.com/joshrotenberg/taro/issues/71))
 - `{: x}` in a table literal is shorthand for `{:x x}`, as in Fennel and in patterns. ([#70](https://github.com/joshrotenberg/taro/issues/70))
 - Operators accept Fennel's operand counts: `(+)` is `0`, `(+ x)` is `x`, `(/ x)` is `1 / x`, `(.. "a")` is `"a"`, and `(< a b c)`, `(= a b c)` and `(not= a b c)` are chains of comparisons that evaluate each operand once. `(: obj name)` with a computed or non-identifier method name compiles to `obj[name](obj)`. ([#59](https://github.com/joshrotenberg/taro/issues/59))

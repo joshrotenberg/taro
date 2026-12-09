@@ -2456,15 +2456,15 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 	end
 
-	local function importMacros(node: Node)
-		local target = node.items[2]
-		if #node.items ~= 2 or target.kind ~= "string" and not (target.kind == "symbol" and target.value:match("^:.")) then
-			fail(node, "import-macros expects a module path, such as (import-macros :./macros)")
+	-- The macros a module path names, compiling the module once per compile.
+	local function macroModule(target: Node): {[string]: Macro}
+		if target.kind ~= "string" and not (target.kind == "symbol" and target.value:match("^:.")) then
+			fail(target, "import-macros expects a module path, such as (import-macros :./macros)")
 		end
 		local required = if target.kind == "string" then target.value else target.value:sub(2)
 		local readModule = options and options.readModule
 		if not readModule then
-			fail(node, "import-macros needs a module reader; compile with the CLI or pass options.readModule")
+			fail(target, "import-macros needs a module reader; compile with the CLI or pass options.readModule")
 		end
 		assert(readModule)
 		local ok, source, file = pcall(readModule, required, path)
@@ -2483,12 +2483,73 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			state.modules[file] = imported
 		end
 		assert(imported)
-		-- Importing a module again, directly or through another module, adds the same macros.
-		for name, macro in imported do
-			if macros[name] and macros[name] ~= macro then
-				fail(node, "macro " .. name .. " is already defined")
+		return imported
+	end
+
+	-- Importing a module again, directly or through another module, adds the same macros.
+	local function importMacro(name: string, macro: Macro, at: Node)
+		if macros[name] and macros[name] ~= macro then
+			fail(at, "macro " .. name .. " is already defined")
+		end
+		macros[name] = macro
+	end
+
+	-- (import-macros :./m) imports every macro of a module. Fennel's binding/module pairs
+	-- choose: {: a :b c} imports a, and b as c; a name m binds the module, so (m.a ...) works.
+	local function importMacros(node: Node)
+		local items = node.items
+		if #items == 2 then
+			for name, macro in macroModule(items[2]) do
+				importMacro(name, macro, node)
 			end
-			macros[name] = macro
+			return
+		end
+		if #items < 3 or #items % 2 ~= 1 then
+			fail(node, "import-macros expects a module path, or binding and module path pairs, such as (import-macros {: unless} :./macros)")
+		end
+		for i = 2, #items, 2 do
+			local binding, target = items[i], items[i + 1]
+			if binding.kind == "map" then
+				local imported = macroModule(target)
+				local pairs = binding.items
+				if #pairs == 0 or #pairs % 2 ~= 0 then
+					fail(binding, "import-macros expects {: name} or {:name local-name} pairs")
+				end
+				for j = 1, #pairs, 2 do
+					local key, value = pairs[j], pairs[j + 1]
+					local name: string
+					if token(key, ":") then
+						name = value.value
+					elseif key.kind == "string" then
+						name = key.value
+					elseif key.kind == "symbol" and key.value:match("^:.") then
+						name = key.value:sub(2)
+					else
+						fail(key, "expected a macro name, such as :unless")
+					end
+					if value.kind ~= "symbol" then
+						fail(value, "expected a name to bind the macro to")
+					end
+					local macro = imported[name]
+					if not macro then
+						fail(if token(key, ":") then value else key, "module " .. (if target.kind == "string" then target.value else target.value:sub(2)) .. " does not define macro " .. name)
+					end
+					assert(macro)
+					if macros[value.value] ~= macro then
+						checkMacroName(value.value, value)
+					end
+					importMacro(value.value, macro, value)
+				end
+			elseif binding.kind == "symbol" then
+				if literals[binding.value] or not binding.value:match("^[A-Za-z_][A-Za-z_0-9?!%-]*$") then
+					fail(binding, "expected a name to bind the macro module to")
+				end
+				for name, macro in macroModule(target) do
+					importMacro(binding.value .. "." .. name, macro, binding)
+				end
+			else
+				fail(binding, "import-macros expects a {: name} table or a name before each module path")
+			end
 		end
 	end
 
