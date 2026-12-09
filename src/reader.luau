@@ -5,7 +5,10 @@ export type Node = { kind: Kind, value: string, items: {Node}, line: number, col
 
 local openKind: {[string]: Kind} = { ["("] = "list", ["["] = "vector", ["{"] = "map" }
 local closer: {[string]: string} = { list = ")", vector = "]", map = "}" }
-local escapes: {[string]: string} = { ['"'] = '"', ["\\"] = "\\", n = "\n", r = "\r", t = "\t" }
+local escapes: {[string]: string} = {
+	['"'] = '"', ["'"] = "'", ["\\"] = "\\", ["\n"] = "\n",
+	a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t", v = "\v",
+}
 local empty: {Node} = {}
 table.freeze(empty)
 
@@ -28,6 +31,61 @@ local function read(source: string, filename: string): {Node}
 			column += 1
 		end
 		return ch
+	end
+
+	local function peek(): string
+		return source:sub(offset, offset)
+	end
+
+	-- Decode the escape after a backslash, as Luau does, but reject unknown escapes.
+	local function escape(atLine: number, atColumn: number): string
+		local function invalid(): never
+			return fail(atLine, atColumn, "invalid string escape")
+		end
+		local ch = take()
+		if escapes[ch] then
+			return escapes[ch]
+		elseif ch == "x" then
+			local digits = source:sub(offset, offset + 1)
+			if not digits:match("^%x%x$") then
+				invalid()
+			end
+			take()
+			take()
+			return string.char(tonumber(digits, 16) :: number)
+		elseif ch:match("^%d$") then
+			local digits: string = ch
+			while #digits < 3 and peek():match("^%d$") do
+				digits ..= take()
+			end
+			local code = tonumber(digits) :: number
+			if code > 255 then
+				invalid()
+			end
+			return string.char(code)
+		elseif ch == "u" then
+			if take() ~= "{" then
+				invalid()
+			end
+			local digits = ""
+			while peek():match("^%x$") do
+				digits ..= take()
+			end
+			if digits == "" or take() ~= "}" then
+				invalid()
+			end
+			local code = tonumber(digits, 16) :: number
+			if code > 0x10FFFF then
+				invalid()
+			end
+			return utf8.char(code)
+		elseif ch == "z" then
+			while peek():match("^%s$") do
+				take()
+			end
+			return ""
+		end
+		return invalid()
 	end
 
 	while offset <= #source do
@@ -57,11 +115,7 @@ local function read(source: string, filename: string): {Node}
 			while offset <= #source and source:sub(offset, offset) ~= '"' do
 				ch = take()
 				if ch == "\\" then
-					local slashLine, slashColumn = line, column - 1
-					ch = escapes[take()]
-					if not ch then
-						fail(slashLine, slashColumn, "invalid string escape")
-					end
+					ch = escape(line, column - 1)
 				end
 				table.insert(chars, ch)
 			end
@@ -80,8 +134,12 @@ local function read(source: string, filename: string): {Node}
 			local value = source:sub(start, offset - 1)
 			local kind: Kind = "symbol"
 			if value:match("^[+-]?%.?%d") then
-				local mantissa = value:gsub("[eE][+-]?%d+$", "")
-				if not (mantissa:match("^[+-]?%d+%.?%d*$") or mantissa:match("^[+-]?%.%d+$")) then
+				-- Luau allows `_` between digits; check the digits without it and keep the text.
+				local digits = value:gsub("^[+-]", ""):gsub("_", "")
+				local mantissa = digits:gsub("[eE][+-]?%d+$", "")
+				local valid = digits:match("^0[xX]%x+$") or digits:match("^0[bB][01]+$")
+					or (not digits:match("^0[xXbB]") and (mantissa:match("^%d+%.?%d*$") or mantissa:match("^%.%d+$")))
+				if not valid then
 					fail(startLine, startColumn, "invalid number " .. value)
 				end
 				value = value:gsub("^%+", "")

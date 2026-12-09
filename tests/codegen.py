@@ -160,6 +160,19 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["3", "6", "ok", "1", "err", "3", "5", "0"])
 
+    def test_literals(self):
+        target = self.compile(r"""
+            (local mask: number 0xff_ff)
+            (local flags: number 0b1010)
+            (local big: number 1_000_000)
+            (local text: string "\x41\66\u{48}\z
+                                 é\255")
+            (print mask flags big (# text) (text:sub 1 3))
+        """)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", "--codegen", target).stdout.split(),
+                         ["65535", "10", "1000000", "6", "ABH"])
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):

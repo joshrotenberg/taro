@@ -38,6 +38,31 @@ Taro reports syntax and form errors as `file:line:column: message`, with byte co
 
 The last expression of a file or function supplies its return value. Loops and `set` yield `nil`. Loop variables and parameters are immutable; bind a `var` inside the loop to change a copy. Loop bindings take type annotations, such as `(for [i: number 1 3] ...)`.
 
+## Literals
+
+| Literal | Examples |
+| --- | --- |
+| Decimal | `42`, `-3.5`, `.5`, `1e-3`, `1_000_000` |
+| Hexadecimal | `0xff`, `0XFF_FF` |
+| Binary | `0b1010`, `0B1111_0000` |
+| String | `"text"`, with the escapes below |
+| Keyword | `:name`, the string `"name"` |
+| Other | `true`, `false`, `nil` |
+
+As in Luau, `_` can appear among a number's digits, and the literal is emitted as written.
+
+| Escape | Meaning |
+| --- | --- |
+| `\n` `\r` `\t` `\a` `\b` `\f` `\v` | Control characters |
+| `\"` `\'` `\\` | Quote, apostrophe, backslash |
+| `\xNN` | Byte with two hex digits |
+| `\d`, `\dd`, `\ddd` | Byte with up to three decimal digits, at most 255 |
+| `\u{XXXX}` | UTF-8 encoding of a code point, at most `10FFFF` |
+| `\z` | Skips the following whitespace, including newlines |
+| `\` before a newline | A newline |
+
+Unlike Luau, Taro rejects an unknown escape such as `\q`. Strings that are valid UTF-8 are emitted as written; others have their high bytes escaped.
+
 ## Destructuring
 
 `let`, `local`, `var`, function parameters and `each` accept patterns wherever they accept a name.
@@ -55,7 +80,7 @@ The last expression of a file or function supplies its return value. Loops and `
 
 Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern with a separate colon: `(fn len [{: x : y}: Point] ...)`. A pattern compiles to a temporary local followed by one `local` per name, so it adds no function calls.
 
-Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, is wrapped in a function call. A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Numbers use decimal notation, including exponents. A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
+Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, is wrapped in a function call. A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`.
 
 ## Varargs
 
