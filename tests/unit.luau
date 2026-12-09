@@ -121,6 +121,8 @@ do
 		["./a.taro"] = "(import-macros :./b)",
 		["./b.taro"] = "(import-macros :./a)",
 		["./inner.taro"] = "(macro inner [x] `(+ ,x 100))",
+		["./other-control.taro"] = "(macro unless [test ...] `(if ,test nil (do ,@...)))",
+		["./uses-control.taro"] = "(import-macros :./control) (macro never [...] `(unless true ,@...))",
 		["./outer.taro"] = "(import-macros :./inner) (macro outer [x] `(inner ,x)) (macro named [] `(,(sym :inner) 1))",
 		["./shared.taro"] = [[
 (macros
@@ -153,6 +155,16 @@ do
 	assert(run("(import-macros :./outer) (local inner (fn [x] x)) (+ (outer 1) (inner 1))") == 102)
 	-- A name made with sym means what it means where the macro is called.
 	assert(run("(import-macros :./outer) (macro inner [x] x) (named)") == 1)
+	-- Importing a module again, directly or through another module, adds the same macros (#60).
+	assert(run("(import-macros :./control) (import-macros :./control) (var n 0) (unless false (set n 2)) n") == 2)
+	assert(run("(import-macros :./control) (import-macros :./uses-control) (var n 0) (never (set n 9)) (unless false (set n (+ n 1))) n") == 1)
+	assert(run("(import-macros :./uses-control) (import-macros :./control) (var n 0) (unless false (set n 3)) n") == 3)
+	local conflict = { pcall(taro.compile, "(import-macros :./control) (import-macros :./other-control)", "case.taro", options) }
+	assert(not conflict[1] and tostring(conflict[2]):find("macro unless is already defined", 1, true), tostring(conflict[2]))
+	conflict = { pcall(taro.compile, "(macro unless [] 1) (import-macros :./control)", "case.taro", options) }
+	assert(not conflict[1] and tostring(conflict[2]):find("macro unless is already defined", 1, true), tostring(conflict[2]))
+	conflict = { pcall(taro.compile, "(import-macros :./control) (macro unless [] 1)", "case.taro", options) }
+	assert(not conflict[1] and tostring(conflict[2]):find("macro unless is already defined", 1, true), tostring(conflict[2]))
 	-- Macros defined with (macros ...) share helper functions and can be imported.
 	assert(run("(import-macros :./shared) (+ (inc 1) (dec 10))") == 11)
 end

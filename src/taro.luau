@@ -2409,12 +2409,18 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if state.importing[file] then
 			fail(target, "import-macros cycle through " .. file)
 		end
-		state.importing[file] = true
-		local imported: {[string]: Macro} = {}
-		compileRaw(source, file, options, state, imported)
-		state.importing[file] = nil
+		local imported = state.modules[file]
+		if not imported then
+			imported = {}
+			state.importing[file] = true
+			compileRaw(source, file, options, state, imported)
+			state.importing[file] = nil
+			state.modules[file] = imported
+		end
+		assert(imported)
+		-- Importing a module again, directly or through another module, adds the same macros.
 		for name, macro in imported do
-			if macros[name] then
+			if macros[name] and macros[name] ~= macro then
 				fail(node, "macro " .. name .. " is already defined")
 			end
 			macros[name] = macro

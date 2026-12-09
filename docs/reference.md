@@ -432,7 +432,7 @@ end
 | `,@xs` | Insert each item of the array `xs`. `,@...` inserts the macro's extra arguments |
 | `name#` | In a quasiquote, a fresh name, the same within one evaluation of the quasiquote |
 | `'form` | Quote: build `form` as data, without unquoting |
-| `(import-macros :./file)` | Make the macros defined in `file.taro` available, relative to this file |
+| `(import-macros :./file)` | Make the macros defined in `file.taro` available, relative to this file. Importing a file again, directly or through another macro module, is allowed; a different macro with a name already defined is an error |
 
 A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is `"list"`, `"vector"`, `"map"`, `"symbol"`, `"string"` or `"number"`. Lists, vectors and tables keep their elements in `items`, so destructure with `(macro m [{:items [a b]}] ...)`. Macro bodies are ordinary Taro and can use Luau's standard library, plus:
 
