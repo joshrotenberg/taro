@@ -75,7 +75,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 
 | Fennel | Status | Taro |
 | --- | --- | --- |
-| `case` | Same | Compiles to an `if`/`elseif` chain |
+| `case` | Same | Compiles to `if` statements; clauses share leading tests |
 | `match` (pins existing locals) | Same | |
 | `(where pattern guard ...)` | Same | |
 | `(or p1 p2)` patterns | Same | At any depth |
