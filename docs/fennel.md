@@ -34,7 +34,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | `(comment ...)` | Same | Compiles to no code |
 | `:keyword` strings | Same | |
 | `[1 2]` tables, `{:k v}` | Same | |
-| `{: x : y}` shorthand in table literals | No | Only in patterns |
+| `{: x : y}` shorthand in table literals | Same | |
 | Hexadecimal and `_` in numbers | Same | Also `0b1010` binary |
 | `.inf`, `-.inf`, `.nan` | No | `math.huge`, `-math.huge`, `0/0` |
 | String escapes | Same | Luau escapes: `\u{...}`, `\z`, `\xNN`, `\ddd` |

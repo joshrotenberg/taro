@@ -58,7 +58,8 @@ class CodegenTests(unittest.TestCase):
             (fn apply [f: (-> [number] number) x: number] -> number (f x))
             (fn fallback [n: number?] -> number (if (= n nil) 0 n))
             (local label: (| string number) "ok")
-            (let [nums: [number] [(unbox {:value 42})]]
+            (local value 42)
+            (let [nums: [number] [(unbox {: value})]]
               (print label (apply fallback (. nums 1))))
         """)
         run("luau-analyze", target)

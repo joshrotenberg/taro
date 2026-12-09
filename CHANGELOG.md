@@ -35,6 +35,7 @@ Bugs found by replaying fixes from Fennel's history against Taro:
 
 ### Added
 
+- `{: x}` in a table literal is shorthand for `{:x x}`, as in Fennel and in patterns. ([#70](https://github.com/joshrotenberg/taro/issues/70))
 - Operators accept Fennel's operand counts: `(+)` is `0`, `(+ x)` is `x`, `(/ x)` is `1 / x`, `(.. "a")` is `"a"`, and `(< a b c)`, `(= a b c)` and `(not= a b c)` are chains of comparisons that evaluate each operand once. `(: obj name)` with a computed or non-identifier method name compiles to `obj[name](obj)`. ([#59](https://github.com/joshrotenberg/taro/issues/59))
 - Macro conveniences: `(macros {...})` defines several macros, which can share helper functions; `(macrodebug form)` gives a macro call's expansion as a string; macro bodies can use `table?`, `sequence?`, `varg?`, `multi-sym?`, `macroexpand` and `view`. ([#41](https://github.com/joshrotenberg/taro/issues/41))
 - `case-try` and `match-try`: a pipeline of pattern steps, each matched before the next runs, with `(catch ...)` clauses for the first value that fails to match. ([#40](https://github.com/joshrotenberg/taro/issues/40))
