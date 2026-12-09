@@ -1,0 +1,19 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "initial-version": "0.1.0",
+  "bump-minor-pre-major": true,
+  "include-component-in-tag": false,
+  "packages": {
+    ".": {
+      "package-name": "taro",
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        "cli.luau",
+        { "type": "json", "path": "editors/vscode/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "editors/vscode/package-lock.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "editors/vscode/package-lock.json", "jsonpath": "$.packages[''].version" }
+      ]
+    }
+  }
+}

@@ -41,15 +41,19 @@ rokit install
 - Document new forms in `docs/reference.md`, and in `docs/fennel.md` when Fennel has a counterpart. `tests/docs.luau` checks that each ` ```taro ` or ` ```clojure ` block compiles, that a ` ```luau ` block after one appears in its output, and that each row of a table headed `Taro | Luau` compiles to output containing its Luau, where ` ... ` matches any text. A `<!-- doctest: forms -->` line before a table adds `forms` before each row, for names the rows need.
 - Format changed `.taro` files with `lune run cli.luau fmt <path>`. `tests/format.luau` fails on an unformatted file under `examples/` or `bench/`.
 - Generated code must pass `luau-analyze` in `--!strict` mode.
-- Update `docs/reference.md` and add a line under "Unreleased" in `CHANGELOG.md`.
+- Update `docs/reference.md`. Do not edit `CHANGELOG.md`; release-please writes it from PR titles.
+- Title the PR as a [Conventional Commit](https://www.conventionalcommits.org): `feat: pick-values`, `fix: ...`, `docs: ...`, or `feat!: ...` for a breaking change. PRs are squash-merged, so the title becomes the commit message, and a check enforces the format. Put a line such as "Closes #123" in the PR body.
 - `./scripts/test.sh` must pass. CI runs the same script.
 
 ## Releases
 
-1. Set `version` in `cli.luau`, and rename "Unreleased" in `CHANGELOG.md` to `## <version>`.
-2. Merge, then push a tag `v<version>` on main.
+Releases are made by [release-please](https://github.com/googleapis/release-please):
 
-The release workflow checks that the tag matches `cli.luau` and that the changelog has a section for the version, runs the tests, builds an executable for each platform, and publishes `taro-<version>-<os>-<arch>.zip` assets that Rokit can install.
+1. Each push to main updates a release PR. It bumps the version in `cli.luau` and `editors/vscode`, and adds the `feat` and `fix` titles since the last release to `CHANGELOG.md`. Before 1.0, `feat` and breaking changes bump the minor version and `fix` the patch version.
+2. Merging the release PR tags `v<version>` and creates the GitHub release.
+3. The workflow then checks that the tag matches `cli.luau`, runs the tests, builds an executable for each platform, and attaches `taro-<version>-<os>-<arch>.zip` assets that Rokit can install.
+
+To rebuild the assets of an existing release, run the `release-please` workflow by hand with its tag. Configuration is in `release-please-config.json` and `.release-please-manifest.json`.
 
 To build an executable for your own platform:
 
