@@ -55,6 +55,8 @@ After `chmod +x hello.taro`, `./hello.taro a b` prints `hello a b`. Script argum
 
 For strict type diagnostics, run `lune run cli.luau check file.taro`. It compiles the file and every module it reaches through relative requires into a temporary `.taro-check` directory, analyzes the result with `luau-analyze`, removes the directory, and rewrites each diagnostic's position to the `.taro` file. The temporary directory sits in the deepest directory that holds all of those modules, so `.luaurc` files there and above apply. Positions resolve to the nearest enclosing form: each statement, call, operator, string, number and table literal is mapped, while a name resolves to the form around it. The exit code is `luau-analyze`'s.
 
+A `@lune/...` require checks against the type definitions that `lune setup` writes to `~/.lune/.typedefs/<version>`, for the Lune version running `taro`. `check` runs `lune setup` if they are missing, and points a `.luaurc` alias in `.taro-check` at them.
+
 ## Language
 
 | Source | Meaning |

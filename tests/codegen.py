@@ -523,6 +523,26 @@ class CodegenTests(unittest.TestCase):
             "repl:1:7: unexpected )",
         ])
 
+    def test_check_lune_requires(self):
+        script = self.directory / "script.taro"
+        script.write_text(
+            '(local fs (require :@lune/fs))\n'
+            '(local process (require :@lune/process))\n'
+            '(local text: string (fs.readFile :notes.txt))\n'
+            '(print text process.os)\n')
+        result = run("lune", "run", "cli.luau", "check", script, check=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+        script.write_text(
+            '(local fs (require :@lune/fs))\n'
+            '(local size: number (fs.readFile :notes.txt))\n'
+            '(print size)\n')
+        result = run("lune", "run", "cli.luau", "check", script, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr,
+                         f"{script}:2:21: TypeError: Expected this to be 'number', but got 'string'\n")
+        self.assertFalse((self.directory / ".taro-check").exists())
+
     def test_eval(self):
         def taro(*args):
             return run("lune", "run", "cli.luau", *args, check=False)

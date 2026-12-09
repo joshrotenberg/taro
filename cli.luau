@@ -529,6 +529,27 @@ attempt(function()
 	end
 end, cleanup)
 
+-- Lune requires resolve to the type definitions `lune setup` writes for the running Lune
+-- version, through an alias in the mirror. luau-analyze needs an absolute alias path.
+local usesLune = false
+for _, module in modules do
+	usesLune = usesLune or module.code:find('require%("@lune/') ~= nil
+end
+if usesLune then
+	attempt(function()
+		local home = trim(process.env.HOME or process.env.USERPROFILE or "")
+		local version = _VERSION:match("^Lune (%d+%.%d+%.%d+)") or "?"
+		local types = home .. "/.lune/.typedefs/" .. version
+		if not fs.isDir(types) then
+			local ok, setup = pcall(process.exec, "lune", { "setup" }, { cwd = mirror })
+			if not ok or not setup.ok or not fs.isDir(types) then
+				error(`cannot find Lune {version} type definitions in {types}: run \`lune setup\` with Lune {version}`, 0)
+			end
+		end
+		fs.writeFile(join(mirror, ".luaurc"), `\{"aliases": \{"lune": "{types}"}}\n`)
+	end, cleanup)
+end
+
 local analyzerArgs = { "--formatter=gnu" }
 for _, target in targets do
 	table.insert(analyzerArgs, target)
