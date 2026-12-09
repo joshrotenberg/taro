@@ -4,6 +4,7 @@
 
 ### Changed
 
+- A string followed directly by a name, number or string, such as `"a"b`, is a reader error instead of two forms. ([#61](https://github.com/joshrotenberg/taro/issues/61))
 - Importing the same macro module twice, directly or through another macro module, is allowed instead of failing with "already defined". Each module is compiled once per compile. A different macro with a name already defined is still an error. ([#60](https://github.com/joshrotenberg/taro/issues/60))
 - In a function whose declared result type rules out `nil`, such as `-> number`, a `case` or `match` in tail position that no clause matches raises `no case matched` instead of returning `nil`. Clauses that cover a union now pass strict `luau-analyze` without a catch-all clause. ([#44](https://github.com/joshrotenberg/taro/issues/44))
 - Local names with `-`, `?` and `!` compile to readable Luau names, such as `make_xs` for `make-xs`, `empty_p` for `empty?` and `go_bang` for `go!`, instead of hex-encoded names. A name keeps the encoded form when its readable name is also written in the module. ([#39](https://github.com/joshrotenberg/taro/issues/39))

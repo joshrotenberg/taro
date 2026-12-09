@@ -131,7 +131,7 @@ As in Luau, `_` can appear among a number's digits, and the literal is emitted a
 | `\z` | Skips the following whitespace, including newlines |
 | `\` before a newline | A newline |
 
-Unlike Luau, Taro rejects an unknown escape such as `\q`. Strings that are valid UTF-8 are emitted as written; others have their high bytes escaped.
+Unlike Luau, Taro rejects an unknown escape such as `\q`. Strings that are valid UTF-8 are emitted as written; others have their high bytes escaped. A string must be followed by whitespace, a bracket, a comment or a quote prefix: `"a"b` and `"a""b"` are errors, since they are most likely typos.
 
 ## Names
 
