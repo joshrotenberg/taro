@@ -160,6 +160,10 @@ local function read(source: string, filename: string): {Node}
 				fail(startLine, startColumn, "unterminated string")
 			end
 			take()
+			-- "a"b is most likely a typo, so a name, number or string cannot follow directly.
+			if offset <= #source and not peek():match("^[%s%(%)%[%]{};'`,]") then
+				fail(line, column, "expected whitespace or a closing bracket after a string")
+			end
 			local node: Node = {
 				kind = "string", items = empty, value = table.concat(chars), line = startLine, column = startColumn,
 			}
