@@ -132,7 +132,7 @@ Taro borrows Fennel's syntax and most of its core forms, and targets typed Luau 
 | --- | --- | --- |
 | `(macro name [args] ...)` | Same | |
 | `(macros {:name (fn ...)})` | Same | Any expression that gives a table of functions, so macros can share helper functions |
-| `(import-macros {: m} :module)` | Different | `(import-macros :./module)` imports every macro the module defines |
+| `(import-macros {: m} :module)` | Different | `(import-macros :./module)` imports every macro the module defines. Importing a module twice is allowed, as in Fennel |
 | `name#` auto-gensym | Same | |
 | `gensym`, `sym`, `list`, `sym?`, `list?`, `assert-compile` | Same | Also `vector?` and `map?` |
 | `table?`, `sequence?`, `varg?`, `multi-sym?`, `macroexpand`, `view` | Same | `macroexpand` expands nested macro calls too |

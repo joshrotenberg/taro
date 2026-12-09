@@ -10,6 +10,9 @@ export type Session = {
 	site: Node?,
 	file: string,
 	importing: {[string]: boolean},
+	-- The macros of each module already imported, by file, so importing it again adds the
+	-- same macros.
+	modules: {[string]: {[string]: any}},
 	-- Expands the macros in a form, while a macro call is being expanded.
 	expand: ((Node) -> Node)?,
 }
@@ -18,7 +21,7 @@ export type Session = {
 export type CompileError = { taro: string }
 
 local function newSession(): Session
-	return { gensyms = 0, site = nil, file = "<input>", importing = {} }
+	return { gensyms = 0, site = nil, file = "<input>", importing = {}, modules = {} }
 end
 
 -- Names available in macro bodies, and the Luau locals that hold their helpers.
