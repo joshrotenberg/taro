@@ -5,6 +5,9 @@ type Node = Reader.Node
 type Binding = { target: string, mutable: boolean }
 type Env = {[string]: Binding}
 export type Options = { native: boolean? }
+-- Source positions for one generated line, ordered by generated column.
+type Mark = { column: number, line: number, sourceColumn: number }
+export type SourceMap = { lines: {{Mark}} }
 
 local infix: {[string]: string} = {
 	["+"] = "+", ["-"] = "-", ["*"] = "*", ["/"] = "/", ["//"] = "//",
@@ -101,7 +104,56 @@ local function prefixExpression(text: string): string
 	return "(" .. text .. ")"
 end
 
-local function compile(source: string, filename: string?, options: Options?): string
+-- Generated code carries "\1line:column\2" markers until `strip` turns them into a SourceMap.
+-- `quote` escapes every control character, so string literals cannot contain a marker.
+local function strip(raw: string): (string, SourceMap)
+	local out: {string} = {}
+	local map: SourceMap = { lines = {} }
+	for index, text in raw:split("\n") do
+		local marks: {Mark} = {}
+		local parts: {string} = {}
+		local width, position = 0, 1
+		while true do
+			local first, last, line, column = text:find("\1(%d+):(%d+)\2", position)
+			if not first or not last or not line or not column then
+				table.insert(parts, text:sub(position))
+				break
+			end
+			local piece = text:sub(position, first - 1)
+			table.insert(parts, piece)
+			width += #piece
+			table.insert(marks, { column = width + 1, line = tonumber(line) :: number, sourceColumn = tonumber(column) :: number })
+			position = last + 1
+		end
+		out[index] = table.concat(parts)
+		map.lines[index] = marks
+	end
+	return table.concat(out, "\n"), map
+end
+
+-- The source position for a generated line and column, or nil before the first mapped line.
+local function locate(map: SourceMap, line: number, column: number): (number?, number?)
+	local marks = map.lines[line]
+	if marks and #marks > 0 then
+		local best = marks[1]
+		for _, mark in marks do
+			if mark.column <= column then
+				best = mark
+			end
+		end
+		return best.line, best.sourceColumn
+	end
+	for previous = math.min(line - 1, #map.lines), 1, -1 do
+		local before = map.lines[previous]
+		if #before > 0 then
+			local mark = before[#before]
+			return mark.line, mark.sourceColumn
+		end
+	end
+	return nil, nil
+end
+
+local function compileRaw(source: string, filename: string?, options: Options?): string
 	local path = filename or "<input>"
 	local forms = Reader.read(source, path)
 	local emit: (Node, Env) -> string
@@ -109,6 +161,10 @@ local function compile(source: string, filename: string?, options: Options?): st
 
 	local function fail(node: Node, message: string): never
 		error(("%s:%d:%d: %s"):format(path, node.line, node.column, message), 0)
+	end
+
+	local function mark(node: Node): string
+		return "\1" .. node.line .. ":" .. node.column .. "\2"
 	end
 
 	local function rename(node: Node, value: string): Node
@@ -123,7 +179,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		for i = start, #items do
 			local code = statement(items[i], env, tail and i == #items)
 			if code ~= "" then
-				table.insert(lines, code)
+				table.insert(lines, mark(items[i]) .. code)
 			end
 		end
 		if #lines == 0 and tail then
@@ -405,7 +461,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		local items = node.items
 		local n = #items - 1
 		if n == 1 and (op == "-" or op == "not" or op == "#") then
-			return "(" .. op .. " " .. emit(items[2], env) .. ")"
+			return "(" .. mark(node) .. op .. " " .. emit(items[2], env) .. ")"
 		end
 		if op == "not" or op == "#" or n < 2 or (binaryOnly[op] and n ~= 2) then
 			fail(node, "wrong number of operands for " .. op)
@@ -414,7 +470,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 		for i = 2, #items do
 			table.insert(parts, emit(items[i], env))
 		end
-		return "(" .. table.concat(parts, " " .. infix[op] .. " ") .. ")"
+		return "(" .. mark(node) .. table.concat(parts, " " .. infix[op] .. " ") .. ")"
 	end
 
 	-- Expand (-> x (f a) g) into (g (f x a)).
@@ -990,10 +1046,11 @@ local function compile(source: string, filename: string?, options: Options?): st
 
 	emit = function(node: Node, env: Env): string
 		local items = node.items
+		-- Literals carry markers so a type error in an argument points at the argument.
 		if node.kind == "number" then
-			return if node.value:sub(1, 1) == "-" then "(" .. node.value .. ")" else node.value
+			return mark(node) .. (if node.value:sub(1, 1) == "-" then "(" .. node.value .. ")" else node.value)
 		elseif node.kind == "string" then
-			return quote(node.value)
+			return mark(node) .. quote(node.value)
 		elseif node.kind == "symbol" then
 			return symbol(node, env)
 		elseif node.kind == "vector" or node.kind == "map" then
@@ -1010,7 +1067,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 					table.insert(fields, emit(item, env))
 				end
 			end
-			return "{" .. table.concat(fields, ", ") .. "}"
+			return mark(node) .. "{" .. table.concat(fields, ", ") .. "}"
 		end
 
 		local head = items[1]
@@ -1057,7 +1114,7 @@ local function compile(source: string, filename: string?, options: Options?): st
 			return operation(node, env, op)
 		end
 		-- Parenthesize calls so a final argument or table element stays single-valued.
-		return "(" .. call(node, env) .. ")"
+		return "(" .. mark(node) .. call(node, env) .. ")"
 	end
 
 	local start = 1
@@ -1073,4 +1130,13 @@ local function compile(source: string, filename: string?, options: Options?): st
 	return header .. body(forms, start, { ["..."] = varargs }, true) .. "\n"
 end
 
-return { compile = compile }
+-- Compile Taro source to a Luau module and a map from generated positions to source positions.
+local function compileWithMap(source: string, filename: string?, options: Options?): (string, SourceMap)
+	return strip(compileRaw(source, filename, options))
+end
+
+local function compile(source: string, filename: string?, options: Options?): string
+	return (strip(compileRaw(source, filename, options)))
+end
+
+return { compile = compile, compileWithMap = compileWithMap, locate = locate }

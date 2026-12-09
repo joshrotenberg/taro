@@ -9,6 +9,7 @@
 
 ### Added
 
+- `lune run cli.luau check file.taro` reports `luau-analyze` diagnostics at `.taro` lines and columns. The compiler API adds `compileWithMap` and `locate`. ([#8](https://github.com/joshrotenberg/taro/issues/8))
 - Number literals: hexadecimal `0xff`, binary `0b1010` and `_` digit separators. ([#6](https://github.com/joshrotenberg/taro/issues/6))
 - String escapes: `\xNN`, `\ddd`, `\u{XXXX}`, `\z`, `\a`, `\b`, `\f`, `\v`, `\'` and backslash-newline. ([#7](https://github.com/joshrotenberg/taro/issues/7))
 - Pattern matching with `case` and `match`: literals, `_`, non-nil and `?nilable` names, table patterns, repeated names, `(= value)` pins, `(where pattern guard ...)` and multiple-value patterns such as `(true v)`. Compiles to an `if`/`elseif` chain. ([#4](https://github.com/joshrotenberg/taro/issues/4))

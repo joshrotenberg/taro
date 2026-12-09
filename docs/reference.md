@@ -7,9 +7,15 @@ Taro compiles to a standalone Luau module with `--!strict`. This page lists ever
 ```luau
 local taro = require("./src/taro")
 local luau = taro.compile(source, "file.taro", { native = false })
+
+-- With a map from generated positions back to the source:
+local luau, map = taro.compileWithMap(source, "file.taro")
+local line, column = taro.locate(map, generatedLine, generatedColumn)
 ```
 
-Taro reports syntax and form errors as `file:line:column: message`, with byte columns. Run `luau-analyze` on the output for strict type diagnostics; its locations refer to the generated Luau file.
+Taro reports syntax and form errors as `file:line:column: message`, with byte columns.
+
+For strict type diagnostics, run `lune run cli.luau check file.taro`. It analyzes the compiled module with `luau-analyze` beside the source file, so relative requires and `.luaurc` settings apply, and rewrites each diagnostic's position to the `.taro` file. Positions resolve to the nearest enclosing form: each statement, call, operator, string, number and table literal is mapped, while a name resolves to the form around it. The exit code is `luau-analyze`'s.
 
 ## Language
 

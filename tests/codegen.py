@@ -173,6 +173,29 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["65535", "10", "1000000", "6", "ABH"])
 
+    def test_check_reports_source_positions(self):
+        source = self.directory / "bad.taro"
+        source.write_text(
+            '(fn square [n: number] -> number\n'
+            '  (* n n))\n'
+            '(print (square\n'
+            '         "wrong"))\n'
+            '(local y: string\n'
+            '  (square 2))\n'
+            '(print y)\n'
+        )
+        result = run("lune", "run", "cli.luau", "check", source, check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.splitlines(), [
+            f"{source}:4:10: TypeError: Expected this to be 'number', but got 'string'",
+            f"{source}:6:3: TypeError: Expected this to be 'string', but got 'number'",
+        ])
+        self.assertEqual(sorted(p.name for p in self.directory.iterdir()), ["bad.taro"])
+
+        source.write_text("(print (+ 1 2))\n")
+        result = run("lune", "run", "cli.luau", "check", "--native", source, check=False)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_examples(self):
         for name, expected in [("triangular", "total = 21\n"), ("words", "top = the (3)\n")]:
             with self.subTest(example=name):
