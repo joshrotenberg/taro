@@ -10,9 +10,14 @@ local version = "0.1.0" -- x-release-please-version
 
 local usage = [[
 Usage:
-  taro [--native] <file.taro> [-o <out.luau>]   Compile a file to stdout, or to <out.luau>
-  taro run [--native] <file.taro> [args...]     Compile and run a file in Lune
-  taro -e <code> [args...]                      Compile and run code in Lune, printing its values
+  taro                                          Start an interactive session
+  taro [--native] <file.taro> [args...]         Compile and run a file in Lune
+  taro [--native] -                             Compile and run standard input
+  taro -e <code> [args...]                      Compile and run code in Lune, printing its values;
+                                                with - as the code, read it from standard input
+  taro -c [--native] <file.taro> [-o <out.luau>]
+                                                Compile a file to stdout, or to <out.luau>
+  taro run [--native] <file.taro> [args...]     Compile and run a file, as taro <file.taro> does
   taro repl [--native]                          Start an interactive session
   taro build [--native] <src> -o <out>          Compile a file, or every .taro file under a directory
   taro check [--native] <file-or-dir>           Type-check with luau-analyze, reporting .taro positions
@@ -22,6 +27,7 @@ Usage:
                                                 Run the tests in *_test.taro files under paths
   taro --version                                Print the version
 
+A command name wins over a file of the same name: `taro ./test` runs a file named test.
 From a checkout, `lune run cli.luau` takes the same arguments.
 ]]
 
@@ -32,9 +38,10 @@ end
 
 -- Arguments
 local args = table.clone(process.args)
-local command = "print"
-if args[1] == "build" or args[1] == "check" or args[1] == "run" or args[1] == "repl" or args[1] == "fmt"
-	or args[1] == "test" then
+-- Without a command, a file runs, -c compiles it, -e runs code, and no file starts the REPL.
+local command = "default"
+local commands = { build = true, check = true, run = true, repl = true, fmt = true, test = true }
+if commands[args[1]] then
 	command = table.remove(args, 1) :: string
 end
 local native = false
@@ -48,7 +55,7 @@ local testMatch: string? = nil
 local i = 1
 while i <= #args do
 	local arg = args[i]
-	if command == "run" and given then
+	if (command == "run" or command == "default") and given then
 		programArgs = table.move(args, i, #args, 1, {})
 		break
 	elseif arg == "--help" or arg == "-h" then
@@ -61,9 +68,11 @@ while i <= #args do
 		native = true
 	elseif arg == "--check" and command == "fmt" then
 		checkOnly = true
-	elseif arg == "-" and command == "fmt" and not given then
+	elseif arg == "-" and (command == "fmt" or command == "default") and not given then
 		given = arg
-	elseif arg == "-e" and command == "print" and not given and not output and args[i + 1] then
+	elseif (arg == "-c" or arg == "--compile") and command == "default" and not given then
+		command = "print"
+	elseif arg == "-e" and command == "default" and not given and args[i + 1] then
 		-- Arguments after the code go to the program.
 		command = "eval"
 		given = args[i + 1]
@@ -83,6 +92,9 @@ while i <= #args do
 		given = arg
 	end
 	i += 1
+end
+if command == "default" then
+	command = if given == "-" then "stdin" elseif given then "run" else "repl"
 end
 if (command ~= "repl" and command ~= "test" and not given) or (command == "build" and not output) then
 	exitWith(usage, 2)
@@ -258,7 +270,7 @@ end
 local loaded: {[string]: any} = {}
 local loading: {[string]: boolean} = {}
 local maps: {[string]: any} = {}
-local loadFile: (string) -> (...any) -> ...any
+local loadFile: (string, boolean?) -> (...any) -> ...any
 local function requireFrom(from: string): (string) -> any
 	return function(required: string): any
 		local path: string?
@@ -285,9 +297,11 @@ local function requireFrom(from: string): (string) -> any
 		return loaded[path]
 	end
 end
-loadFile = function(path: string): (...any) -> ...any
+-- `script` marks the file named on the command line, which is Taro unless it ends in .luau or
+-- .lua, so a script run through a #! line needs no extension.
+loadFile = function(path: string, script: boolean?): (...any) -> ...any
 	local code: string
-	if isTaro(path) then
+	if isTaro(path) or (script and not path:match("%.luau?$")) then
 		local map
 		code, map = compile(path)
 		maps[path] = map
@@ -394,18 +408,20 @@ if command == "fmt" then
 end
 
 -- Before any path is read: the code can hold characters that are invalid in a Windows path.
-if command == "eval" then
-	-- The code is a module named -e, so errors read "-e:1:5:" and requires resolve from
-	-- the current directory.
+-- -e code and standard input are modules named -e and stdin, so errors read "-e:1:5:" and
+-- requires resolve from the current directory. -e prints the values the code gives.
+if command == "eval" or command == "stdin" then
+	local name = if command == "eval" then "-e" else "stdin"
+	local source = if command == "stdin" or given == "-" then stdio.readToEnd() else given :: string
 	local code, map = attempt(function()
-		return taro.compileWithMap(given :: string, "-e", { native = native, readModule = readModule })
+		return taro.compileWithMap(source, name, { native = native, readModule = readModule })
 	end)
-	maps["-e"] = map
-	local chunk = luau.load(code, { debugName = "-e", environment = { require = requireFrom("-e") } })
+	maps[name] = map
+	local chunk = luau.load(code, { debugName = name, environment = { require = requireFrom(name) } })
 	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
 	if not results[1] then
 		exitWith(locateError(tostring(results[2]), maps), 1)
-	elseif results.n > 2 or (results.n == 2 and results[2] ~= nil) then
+	elseif command == "eval" and (results.n > 2 or (results.n == 2 and results[2] ~= nil)) then
 		stdio.write(shownValues(results, 2) .. "\n")
 	end
 	process.exit(0)
@@ -486,7 +502,7 @@ end
 
 if command == "run" then
 	local chunk = attempt(function()
-		return loadFile(input)
+		return loadFile(input, true)
 	end)
 	local ran, err = pcall(chunk, table.unpack(programArgs))
 	if not ran then

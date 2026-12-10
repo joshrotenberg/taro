@@ -16,11 +16,12 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | Output | Lua 5.1 to 5.4 and [LuaJIT](https://luajit.org) | Luau, with `--!strict` |
 | Compiler written in | Fennel (self-hosted) | Luau |
 | Types | None | Luau type annotations, generics, aliases, checked by [`luau-analyze`](https://github.com/luau-lang/luau) |
-| Runtime library | None | None |
+| Runtime library | None | None. The `@taro/core` and `@taro/test` libraries ship with Taro and load only where required |
 | Native code | No | `@native` and `(native)` |
-| Compile and run | `fennel file.fnl` | `taro run file.taro` |
-| REPL | Yes, with completion and `,` commands | `taro repl`, without completion or commands |
-| Error positions | Compile errors at source lines | Compile errors and `check` diagnostics at source line and column; runtime errors from `taro run` at source lines |
+| Compile and run | `fennel file.fnl` | `taro file.taro` |
+| Compile only | `fennel --compile file.fnl` | `taro -c file.taro` or `taro --compile file.taro` |
+| REPL | `fennel`, with completion and `,` commands | `taro` or `taro repl`, without completion or commands |
+| Error positions | Compile errors at source lines | Compile errors and `check` diagnostics at source line and column; runtime errors from running a file at source lines |
 | Multi-file builds | Per file, `--require-as-include` | `taro build src -o out` |
 | Macros at compile time | Sandboxed compiler environment | `loadstring` in the host, with a fixed set of helpers |
 | Formatter | [fnlfmt](https://git.sr.ht/~technomancy/fnlfmt), a separate tool | `taro fmt`, which re-indents and respaces but keeps line breaks |

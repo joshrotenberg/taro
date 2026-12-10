@@ -21,11 +21,13 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 
 | Command | Effect |
 | --- | --- |
-| `taro file.taro` | Print the compiled module |
-| `taro file.taro -o file.luau` | Write the compiled module to a file, creating its directory |
-| `taro run file.taro args...` | Compile and run the file in [Lune](https://github.com/lune-org/lune), passing `args` as `...` |
-| `taro -e code args...` | Compile and run `code` in Lune, passing `args` as `...`, and print its values as `repl` does |
-| `taro repl` | Start an interactive session |
+| `taro file.taro args...` | Compile and run the file in [Lune](https://github.com/lune-org/lune), passing `args` as `...` |
+| `taro - args...` | Compile and run standard input |
+| `taro -e code args...` | Compile and run `code` in Lune, passing `args` as `...`, and print its values as `repl` does. `taro -e -` reads the code from standard input |
+| `taro -c file.taro`, `taro --compile file.taro` | Print the compiled module |
+| `taro -c file.taro -o file.luau` | Write the compiled module to a file, creating its directory |
+| `taro`, `taro repl` | Start an interactive session |
+| `taro run file.taro args...` | The same as `taro file.taro args...` |
 | `taro build src -o out` | Compile each `.taro` file under `src` to the same path under `out`, with a `.luau` extension. Copies `.luau` and `.lua` files, so `out` runs on its own. Skips hidden entries and `out`. Writes nothing if any file fails to compile |
 | `taro build file.taro -o file.luau` | Compile one file |
 | `taro check path` | Type-check a file, or every `.taro` file under a directory, with [`luau-analyze`](https://github.com/luau-lang/luau) |
@@ -35,18 +37,18 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro test paths...` | Run the tests in each `*_test.taro` and `*-test.taro` file under `paths`, by default `.`. See [Tests](#tests) |
 | `taro --version` | Print the version |
 
-Each command except `fmt` and `--version` takes `--native`. `test` also takes `--match text`, which runs only the tests whose names contain `text`. Errors and diagnostics go to stderr.
+A command name wins over a file of the same name: `taro test` runs the tests, while `taro ./test` runs a file named `test`. The file to run is compiled as Taro whatever its extension, unless it ends in `.luau` or `.lua`. Each command except `fmt` and `--version` takes `--native`, before the file. `test` also takes `--match text`, which runs only the tests whose names contain `text`. Errors and diagnostics go to stderr.
 
 A file can start with a `#!` line, which the compiler and the formatter skip, so a script can run directly:
 
 ```sh
-#!/usr/bin/env -S taro run
+#!/usr/bin/env taro
 (print "hello" ...)
 ```
 
-After `chmod +x hello.taro`, `./hello.taro a b` prints `hello a b`. Script arguments arrive in `...`; Lune's `process.args` holds `taro`'s own arguments, starting with `run`.
+After `chmod +x hello`, `./hello a b` prints `hello a b`. Script arguments arrive in `...`; Lune's `process.args` holds `taro`'s own arguments, starting with the script's path.
 
-`run` loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1.
+Running a file loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1.
 
 `-e` runs as `run` does, with relative requires resolved from the current directory. Errors read `-e:line:column`; nothing is printed when the code returns no values or only `nil`.
 
@@ -100,7 +102,7 @@ FAIL doubles
   test/calc_test.taro:5:5: small numbers: (calc.double 2): expected 4, got 5
 ```
 
-The names follow [fennel-test](https://gitlab.com/andreyorst/fennel-test). `taro check` checks test files like any other. `taro run` on a test file only registers its tests.
+The names follow [fennel-test](https://gitlab.com/andreyorst/fennel-test). `taro check` checks test files like any other. Running a test file with `taro file.taro` only registers its tests.
 
 The assertions are also functions of the module, for use without macros. Each raises an error at the line that called it, prefixed with the optional `message`:
 

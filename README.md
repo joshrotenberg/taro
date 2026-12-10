@@ -57,17 +57,17 @@ rokit add joshrotenberg/taro
 Or run from a checkout: install Luau and [Lune](https://github.com/lune-org/lune) (`rokit install` installs the versions pinned in `rokit.toml`) and use `lune run cli.luau` in place of `taro`.
 
 ```sh
-taro run examples/words.taro                  # compile and run in Lune
+taro examples/words.taro                      # compile and run in Lune
 # top = the (3)
-taro repl                                     # interactive session
+taro                                          # interactive session
 taro check examples/words.taro                # strict type check, errors at .taro positions
 taro fmt examples                             # format every .taro file in place
 taro fmt --check examples                     # list files that need formatting
-taro examples/words.taro -o words.luau        # compile to a file
+taro -c examples/words.taro -o words.luau     # compile to a file
 luau --codegen words.luau
 ```
 
-`run` compiles `.taro` modules on first `require`, and passes the arguments after the file to the program as `...`. `check` needs `luau-analyze` on the path.
+Running a file compiles `.taro` modules on first `require`, and passes the arguments after the file to the program as `...`. `check` needs `luau-analyze` on the path.
 
 `check` runs `luau-analyze` on the compiled module and reports each diagnostic at its `.taro` line and column:
 
@@ -112,7 +112,7 @@ Taro covers a Fennel-inspired core: `fn` and hash functions `#(...)`, `let`, `lo
 | [`life.taro`](examples/life.taro) | Game of Life: `(native)`, nested arrays, `continue`, destructuring in `each` |
 | [`inventory/`](examples/inventory) | Two modules, `require`, `export-type` |
 
-Each runs with `taro run`. The test suite type-checks them in strict mode and checks their output.
+Each runs with `taro file.taro`. The test suite type-checks them in strict mode and checks their output.
 
 See [Taro and Fennel](docs/fennel.md) for a form-by-form comparison with Fennel, and [bench/](bench/README.md) for a performance comparison.
 
