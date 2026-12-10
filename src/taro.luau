@@ -383,7 +383,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 		local result = if env[first] then env[first].target else first
 		while rest ~= "" do
-			local field, tail = rest:match("^%.([A-Za-z_][A-Za-z_0-9%-]*)(.*)$")
+			local field, tail = rest:match("^%.([A-Za-z_][A-Za-z_0-9%-?!]*)(.*)$")
 			if not field or not tail then
 				return fail(node, "invalid field in " .. name)
 			end
