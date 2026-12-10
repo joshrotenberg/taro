@@ -1,6 +1,6 @@
 ; Tests of lib/script.taro and of Lune's libraries without a require, run by
-; `taro test tests/lib` from the repository root. The commands run `lune`, which every
-; platform that runs the tests has.
+; `taro test tests/lib` from the repository root. The commands run tests/lib/child.luau
+; with `lune`, which every platform that runs the tests has.
 (import-macros :@taro/test)
 (local {: sh : sh!} (require :@taro/script))
 
@@ -14,23 +14,25 @@
   (assert-eq "table" (type process.args))
   (assert-eq "{\"a\":1}" (serde.encode "json" {:a 1})))
 
+(local child "tests/lib/child.luau")
+
 (deftest sh-output
   (assert-is (string.match (sh "lune" "--version") "^lune %d"))
-  (assert-eq "from stdin" (sh "lune" "run" "-" {:stdin "print('from stdin')"}))
-  (assert-eq "a\n\nb" (sh "lune" "run" "-" {:stdin "print('a\\n\\nb')"}))
-  (assert-eq "set" (sh "lune" "run" "-" {:env {:TARO_TEST "set"}
-                                         :stdin "print(require('@lune/process').env.TARO_TEST)"}))
-  (assert-eq "true" (sh "lune" "run" "-" {:cwd "lib"
-                                          :stdin "print(require('@lune/fs').isFile('script.taro'))"})))
+  (assert-eq "a b" (sh "lune" "run" child "echo" "a" "b"))
+  (assert-eq "a\n\nb" (sh "lune" "run" child "lines"))
+  (assert-eq "set" (sh "lune" "run" child "env" {:env {:TARO_TEST "set"}}))
+  (assert-eq "true" (sh "lune" "run" "../tests/lib/child.luau" "file" "script.taro" {:cwd "lib"})))
+
+(deftest sh-stdin
+  (assert-eq "fed" (sh "lune" "run" child "stdin" {:stdin "fed"})))
 
 (deftest sh-failures
-  (fails-with "lune run - exited with code 1: " sh "lune" "run" "-" {:stdin "error('boom')"})
-  (fails-with "boom" sh "lune" "run" "-" {:stdin "error('boom')"})
+  (fails-with "lune run tests/lib/child.luau fail 3 exited with code 3: boom" sh "lune" "run" child "fail" "3")
   (fails-with "sh: cannot run no-such-program-taro: " sh "no-such-program-taro")
   (fails-with "sh expects a program to run" sh)
   (fails-with "got a number" sh "lune" 1)
   (fails-with "sh! expects a program to run" sh!)
-  (fails-with "exited with code 1" sh! "lune" "run" "-" {:stdin "require('@lune/process').exit(1)"}))
+  (fails-with "exited with code 2" sh! "lune" "run" child "exit" "2"))
 
 (deftest sh!-result
-  (assert-eq nil (sh! "lune" "run" "-" {:stdin ""})))
+  (assert-eq nil (sh! "lune" "run" child "echo")))
