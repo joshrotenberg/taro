@@ -135,6 +135,30 @@ local function walk(root: string, skip: string?): {string}
 	return found
 end
 
+-- Libraries that ship with Taro, required as `@taro/<name>`: from a checkout, lib/<name>.taro
+-- beside this file; in the executable, the sources scripts/bundle.luau embeds here.
+local bundledLibraries: {[string]: string}? = nil -- filled in by scripts/bundle.luau
+local libraryDirectory = join(parent(trim(debug.info(1, "s"))), "lib")
+
+local function isLibrary(path: string): boolean
+	return path:match("^@taro/[%w_%-]+$") ~= nil
+end
+
+-- The source of a library, by its `@taro/<name>` path, or nil if there is no such library.
+local function library(path: string): string?
+	local name = path:sub(7)
+	if bundledLibraries then
+		return bundledLibraries[name]
+	end
+	local file = join(libraryDirectory, name .. ".taro")
+	return if fs.isFile(file) then fs.readFile(file) else nil
+end
+
+-- Whether a module path holds Taro source: a .taro file or a library.
+local function isTaro(path: string): boolean
+	return path:match("%.taro$") ~= nil or isLibrary(path)
+end
+
 -- The module file a relative require names, as Luau resolves it, or nil. In an init
 -- module, "./" names siblings of its directory and "@self/" names its own directory.
 local function resolve(from: string, required: string): string?
@@ -159,8 +183,15 @@ end
 
 -- The source and path of the .taro file an import-macros path names, relative to `from`.
 local function readModule(required: string, from: string): (string, string)
+	if isLibrary(required) then
+		local source = library(required)
+		if not source then
+			error("cannot find library " .. required, 0)
+		end
+		return source :: string, required
+	end
 	if not required:match("^%.%.?/") then
-		error("import-macros expects a relative path such as ./macros, got " .. required, 0)
+		error("import-macros expects a relative path such as ./macros or a library such as @taro/test, got " .. required, 0)
 	end
 	local base = normalize(join(parent(from), required))
 	for _, candidate in { base .. ".taro", base .. "/init.taro" } do
@@ -173,7 +204,12 @@ end
 
 -- Raises "path:line:column: message" on a read or compile error.
 local function compile(path: string): (string, any)
-	local readable, source = pcall(fs.readFile, path)
+	local readable, source = pcall(function(): string
+		if isLibrary(path) then
+			return library(path) or error("no such library", 0)
+		end
+		return fs.readFile(path)
+	end)
 	if not readable then
 		error(path .. ": " .. tostring(source):split("\n")[1], 0)
 	end
@@ -207,17 +243,22 @@ local function locateError(message: string, maps: {[string]: any}): string
 end
 
 -- A `require` for code loaded from `from`. Relative requires load .taro modules, compiled
--- on first use, and .luau modules; other paths, such as @lune/fs, use Lune's require.
+-- on first use, and .luau modules; `@taro/` requires load libraries; other paths, such as
+-- @lune/fs, use Lune's require.
 local loaded: {[string]: any} = {}
 local loading: {[string]: boolean} = {}
 local maps: {[string]: any} = {}
 local loadFile: (string) -> (...any) -> ...any
 local function requireFrom(from: string): (string) -> any
 	return function(required: string): any
-		if not (required:match("^%.%.?/") or required:match("^@self/")) then
+		local path: string?
+		if isLibrary(required) then
+			path = if library(required) then required else nil
+		elseif required:match("^%.%.?/") or required:match("^@self/") then
+			path = resolve(from, required)
+		else
 			return require(required)
 		end
-		local path = resolve(from, required)
 		if not path then
 			error(("%s: cannot find module %s"):format(from, required), 2)
 		end
@@ -236,7 +277,7 @@ local function requireFrom(from: string): (string) -> any
 end
 loadFile = function(path: string): (...any) -> ...any
 	local code: string
-	if path:match("%.taro$") then
+	if isTaro(path) then
 		local map
 		code, map = compile(path)
 		maps[path] = map
@@ -395,6 +436,10 @@ if command == "build" then
 	local built = attempt(function()
 		if not isDirectory then
 			local code = compile(input)
+			local required = code:match('require%("(@taro/[^"]*)"%)')
+			if required then
+				error(("%s: requires %s; build its directory to include the library"):format(input, required), 0)
+			end
 			fs.writeDir(parent(out))
 			fs.writeFile(out, code)
 			return 1
@@ -419,6 +464,21 @@ if command == "build" then
 			elseif relative:match("%.luau?$") then
 				add(source, join(out, relative), fs.readFile(source))
 			end
+		end
+		-- Libraries the output requires go in out/.taro, reached through an alias in out/.luaurc.
+		local libraries: {[string]: boolean} = {}
+		local at = 1
+		while at <= #files do
+			for required in files[at].code:gmatch('require%("(@taro/[^"]*)"%)') do
+				if not libraries[required] and isLibrary(required) and library(required) then
+					libraries[required] = true
+					add(required, join(out, ".taro/" .. required:sub(7) .. ".luau"), (compile(required)))
+				end
+			end
+			at += 1
+		end
+		if next(libraries) then
+			add("@taro", join(out, ".luaurc"), '{"aliases": {"taro": "./.taro"}}\n')
 		end
 		for _, file in files do
 			fs.writeDir(parent(file.target))
@@ -461,14 +521,17 @@ attempt(function()
 		end
 		seen[path] = true
 		local code, map
-		if path:match("%.taro$") then
+		if isTaro(path) then
 			code, map = compile(path)
 		else
 			code = fs.readFile(path)
 		end
 		table.insert(modules, { path = path, code = code, map = map })
 		for required in code:gmatch('require%("([^"]*)"%)') do
-			local found = if required:match("^%.%.?/") or required:match("^@self/") then resolve(path, required) else nil
+			local found = if required:match("^%.%.?/") or required:match("^@self/")
+				then resolve(path, required)
+				elseif isLibrary(required) and library(required) then required
+				else nil
 			if found then
 				table.insert(queue, found)
 			end
@@ -496,7 +559,9 @@ local function include(directory: string)
 	common = table.move(common, 1, length, 1, {})
 end
 for _, module in modules do
-	include(parent(module.path))
+	if not isLibrary(module.path) then
+		include(parent(module.path))
+	end
 end
 if isDirectory then
 	include(input)
@@ -521,10 +586,11 @@ for _, seed in seeds do
 end
 attempt(function()
 	for _, module in modules do
-		local relative = absolute(module.path):sub(if root == "/" then 2 else #root + 2)
 		-- Targets are relative to the mirror, where luau-analyze runs: on Windows it cannot
 		-- resolve requires from a module given by an absolute path.
-		local target = luauName(relative)
+		local target = if isLibrary(module.path)
+			then ".taro/" .. module.path:sub(7) .. ".luau"
+			else luauName(absolute(module.path):sub(if root == "/" then 2 else #root + 2))
 		fs.writeDir(parent(join(mirror, target)))
 		fs.writeFile(join(mirror, target), module.code)
 		sources[target] = { path = module.path, map = module.map }
@@ -534,14 +600,19 @@ attempt(function()
 	end
 end, cleanup)
 
--- Lune requires resolve to the type definitions `lune setup` writes for the running Lune
--- version, copied into the mirror and reached through an alias there.
+-- Aliases in the mirror, relative to it, since luau-analyze on Windows does not resolve absolute
+-- ones: `@taro/` requires resolve to the compiled libraries in .taro-check/.taro, and `@lune/`
+-- requires to a copy of the type definitions `lune setup` writes for the running Lune version.
+local aliases: {string} = {}
 local usesLune = false
 for _, module in modules do
 	usesLune = usesLune or module.code:find('require%("@lune/') ~= nil
+	if isLibrary(module.path) and #aliases == 0 then
+		table.insert(aliases, `"taro": "./.taro"`)
+	end
 end
-if usesLune then
-	attempt(function()
+attempt(function()
+	if usesLune then
 		-- `lune setup` writes to the user's profile directory on Windows.
 		local home = trim((if process.os == "windows" then process.env.USERPROFILE else process.env.HOME) or "")
 		local version = _VERSION:match("^Lune (%d+%.%d+%.%d+)") or "?"
@@ -552,15 +623,16 @@ if usesLune then
 				error(`cannot find Lune {version} type definitions in {types}: run \`lune setup\` with Lune {version}`, 0)
 			end
 		end
-		-- A copy in the mirror, reached by a relative alias: luau-analyze on Windows does not
-		-- resolve an absolute one.
 		fs.writeDir(join(mirror, ".lune"))
 		for _, name in fs.readDir(types) do
 			fs.writeFile(join(mirror, ".lune/" .. name), fs.readFile(join(types, name)))
 		end
-		fs.writeFile(join(mirror, ".luaurc"), '{"aliases": {"lune": "./.lune"}}\n')
-	end, cleanup)
-end
+		table.insert(aliases, `"lune": "./.lune"`)
+	end
+	if #aliases > 0 then
+		fs.writeFile(join(mirror, ".luaurc"), `\{"aliases": \{{table.concat(aliases, ", ")}}}\n`)
+	end
+end, cleanup)
 
 local analyzerArgs = { "--formatter=gnu" }
 for _, target in targets do

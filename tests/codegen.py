@@ -548,6 +548,50 @@ class CodegenTests(unittest.TestCase):
                          f"{script.as_posix()}:2:21: TypeError: Expected this to be 'number', but got 'string'\n")
         self.assertFalse((self.directory / ".taro-check").exists())
 
+    def test_libraries(self):
+        def taro(*args):
+            return run("lune", "run", "cli.luau", *args, check=False)
+
+        prelude = "(local t (require :@taro/test)) "
+        self.assertEqual(taro("-e", prelude + '(t.view {:b [1 "x"] :a true 3 4 "a b" {}})').stdout,
+                         '"{3 4 :a true \\"a b\\" [] :b [1 \\"x\\"]}"\n')
+        self.assertEqual(taro("-e", prelude + "(t.equal? [1 {:a [2]}] [1 {:a [2]}])").stdout, "true\n")
+        self.assertEqual(taro("-e", prelude + "(t.equal? {:a 1} {:a 1 :b 2})").stdout, "false\n")
+        for code, error in [
+            ("(t.eq [1 2] [1 3])", "expected [1 2], got [1 3]"),
+            ('(t.eq 1 2 "sum")', "sum: expected 1, got 2"),
+            ("(t.ne {:a 1} {:a 1})", "expected a value other than {:a 1}"),
+            ("(t.truthy nil)", "expected a truthy value, got nil"),
+            ("(t.falsy 0)", "expected nil or false, got 0"),
+        ]:
+            with self.subTest(code=code):
+                result = taro("-e", prelude + "\n" + code)
+                self.assertEqual((result.returncode, result.stderr), (1, f"-e:2:1: {error}\n"))
+        self.assertEqual(taro("-e", prelude + "(t.eq [1] [1]) (t.ne 1 2) (t.truthy 0) (t.falsy false)").stdout, "")
+        self.assertEqual(taro("check", "lib").returncode, 0)
+        result = taro("-e", "(require :@taro/missing)")
+        self.assertEqual((result.returncode, result.stderr), (1, "-e:1:1: -e: cannot find module @taro/missing\n"))
+
+        src = self.directory / "src"
+        src.mkdir()
+        main = src / "main.taro"
+        main.write_text('(local t (require :@taro/test))\n(print (t.view [1 :a]))\n')
+        self.assertEqual(taro("run", main).stdout, '[1 "a"]\n')
+        self.assertEqual(taro("check", main).returncode, 0)
+        out = self.directory / "out"
+        self.assertEqual(taro("build", src, "-o", out).returncode, 0)
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()),
+                         [".luaurc", ".taro/test.luau", "main.luau"])
+        self.assertEqual(run("lune", "run", "main.luau", cwd=out).stdout, '[1 "a"]\n')
+        result = taro("build", main, "-o", self.directory / "main.luau")
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, f"{main.as_posix()}: requires @taro/test; build its directory to include the library\n"))
+
+        main.write_text('(local t (require :@taro/test))\n(local n: number (t.view 1))\n(print n)\n')
+        result = taro("check", main)
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, f"{main.as_posix()}:2:18: TypeError: Expected this to be 'number', but got 'string'\n"))
+
     def test_eval(self):
         def taro(*args):
             return run("lune", "run", "cli.luau", *args, check=False)
@@ -576,6 +620,7 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run(binary, "--version").stdout, version)
         self.assertEqual(run(binary, "run", "examples/inventory/main.taro").stdout, "stock = 35\n")
         self.assertIn("taro> 3\n", run(binary, "repl", input="(+ 1 2)\n").stdout)
+        self.assertEqual(run(binary, "-e", "(local t (require :@taro/test)) (t.view [1])").stdout, '"[1]"\n')
         run(binary, "check", "examples/inventory")
 
     def test_type_errors(self):

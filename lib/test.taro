@@ -1,0 +1,73 @@
+; Assertions for tests, required as @taro/test. Each raises an error that describes the
+; failure, reported at the line that called it.
+
+(fn sorted-keys [t: {[any] any}] -> [any]
+  (local keys: [any] [])
+  (each [key (pairs t)]
+    (table.insert keys key))
+  (table.sort keys (fn [a: any b: any] -> boolean
+                     (if (= (type a) (type b))
+                         (< (tostring a) (tostring b))
+                         (< (type a) (type b)))))
+  keys)
+
+(fn array? [t: {[any] any}] -> boolean
+  (var count 0)
+  (each [_ (pairs t)]
+    (set count (+ count 1)))
+  (= count (# t)))
+
+(fn view [value: any] -> string
+  "Text for a value, in Taro's syntax: strings quoted, tables written out with sorted keys."
+  (case (type value)
+    "string" (string.format "%q" value)
+    "table" (let [parts: [string] []]
+              (if (array? value)
+                  (do (each [_ item (ipairs value)]
+                        (table.insert parts (view item)))
+                      (.. "[" (table.concat parts " ") "]"))
+                  (do (each [_ key (ipairs (sorted-keys value))]
+                        (local shown (if (and (= (type key) "string") (key:match "^[%a_][%w_%-?!]*$"))
+                                         (.. ":" key)
+                                         (view key)))
+                        (table.insert parts (.. shown " " (view (. value key)))))
+                      (.. "{" (table.concat parts " ") "}"))))
+    _ (tostring value)))
+
+(fn equal? [a: any b: any] -> boolean
+  "Whether two values are equal, comparing tables by their contents."
+  (if (= a b) true
+      (or (~= (type a) "table") (~= (type b) "table")) false
+      (do (var same true)
+          (each [key item (pairs a)]
+            (when (not (equal? item (. b key)))
+              (set same false)))
+          (each [key (pairs b)]
+            (when (= nil (. a key))
+              (set same false)))
+          same)))
+
+(fn fail [message: string? text: string] -> never
+  (error (if message (.. message ": " text) text) 3))
+
+(fn eq [expected: any actual: any message: string?]
+  "Fails unless actual equals expected, comparing tables by their contents."
+  (when (not (equal? expected actual))
+    (fail message (.. "expected " (view expected) ", got " (view actual)))))
+
+(fn ne [unexpected: any actual: any message: string?]
+  "Fails if actual equals unexpected, comparing tables by their contents."
+  (when (equal? unexpected actual)
+    (fail message (.. "expected a value other than " (view unexpected)))))
+
+(fn truthy [value: any message: string?]
+  "Fails unless value is truthy: anything but nil and false."
+  (when (not value)
+    (fail message (.. "expected a truthy value, got " (view value)))))
+
+(fn falsy [value: any message: string?]
+  "Fails unless value is nil or false."
+  (when value
+    (fail message (.. "expected nil or false, got " (view value)))))
+
+{: view : equal? : eq : ne : truthy : falsy}

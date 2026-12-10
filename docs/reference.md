@@ -57,6 +57,35 @@ For strict type diagnostics, run `lune run cli.luau check file.taro`. It compile
 
 A `@lune/...` require checks against the type definitions that `lune setup` writes to `~/.lune/.typedefs/<version>`, for the Lune version running `taro`. `check` runs `lune setup` if they are missing, copies them into `.taro-check/.lune`, and points a `.luaurc` alias there.
 
+## Libraries
+
+Libraries that ship with Taro are required as `@taro/<name>`, in `require` and `import-macros`. They are Taro modules, embedded in the `taro` executable and kept in `lib/` in the repository.
+
+| Command | `@taro/` requires |
+| --- | --- |
+| `run`, `-e`, `repl` | Compile and load the library on first use |
+| `check` | Compile the libraries a program reaches into `.taro-check/.taro`, reached through an alias in `.taro-check/.luaurc`, so callers are type-checked |
+| `build src -o out` | Write the libraries the output requires to `out/.taro`, and an alias for them to `out/.luaurc`, so `out` runs on its own in Lune |
+| `build file.taro -o file.luau` | Report an error: build the file's directory instead |
+
+`@taro/test` holds assertions. Each raises an error at the line that called it, prefixed with the optional `message`:
+
+| Function | Fails unless |
+| --- | --- |
+| `(eq expected actual message)` | `actual` equals `expected`, comparing tables by their contents |
+| `(ne unexpected actual message)` | `actual` differs from `unexpected` |
+| `(truthy value message)` | `value` is neither `nil` nor `false` |
+| `(falsy value message)` | `value` is `nil` or `false` |
+| `(equal? a b)` | Not an assertion: whether `a` and `b` are equal, comparing tables by their contents |
+| `(view value)` | Not an assertion: text for a value, with strings quoted and table keys sorted |
+
+```clojure
+(local t (require :@taro/test))
+(t.eq [1 2] [1 3] "pair")
+```
+
+This fails with `pair: expected [1 2], got [1 3]`.
+
 ## Language
 
 | Source | Meaning |
