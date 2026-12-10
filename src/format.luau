@@ -14,10 +14,12 @@ type Token = { kind: TokenKind, text: string, newlines: number }
 
 -- Forms whose body is indented two spaces from the opening bracket, whatever follows
 -- the head on its line. Other lists, including `if` and `do`, align their items with the
--- first argument when it is on the head's line.
+-- first argument when it is on the head's line. `deftest` and `testing` are the macros of
+-- the @taro/test library.
 local bodyForms: {[string]: boolean} = {}
 for name in ([[fn macro local var set tset let when while for each icollect collect fcollect
-	accumulate faccumulate case match case-try match-try catch doto comment type-alias export-type]]):gmatch("%S+") do
+	accumulate faccumulate case match case-try match-try catch doto comment type-alias export-type
+	deftest testing]]):gmatch("%S+") do
 	bodyForms[name] = true
 end
 
@@ -65,7 +67,17 @@ local function tokenize(source: string): {Token}
 			offset = stop + 1
 		else
 			local stop = offset
-			while stop <= #source and not source:sub(stop, stop):match(delimiter) do
+			-- As in the reader, a comma inside the angle brackets of map<T,U> is part of the name.
+			local angles = 0
+			while stop <= #source do
+				local char = source:sub(stop, stop)
+				if char:match(delimiter) and not (char == "," and angles > 0) then
+					break
+				elseif char == "<" then
+					angles += 1
+				elseif char == ">" and angles > 0 then
+					angles -= 1
+				end
 				stop += 1
 			end
 			add("atom", source:sub(offset, stop - 1))

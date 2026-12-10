@@ -1,0 +1,101 @@
+; Tests of lib/core.taro, run by `taro test tests/lib`.
+(import-macros :@taro/test)
+(local c (require :@taro/core))
+
+(deftest arrays
+  (assert-eq [2 4 6] (c.map (fn [x: number] (* x 2)) [1 2 3]))
+  (assert-eq [] (c.map (fn [x: number] x) []))
+  (assert-eq [2 4] (c.filter (fn [x: number] (= 0 (% x 2))) [1 2 3 4]))
+  (assert-eq [:a :c] (c.keep (fn [x: number] (. [:a nil :c] x)) [1 2 3]))
+  (assert-eq 10 (c.reduce (fn [sum: number x: number] (+ sum x)) 0 [1 2 3 4]))
+  (assert-eq 0 (c.reduce (fn [sum: number x: number] (+ sum x)) 0 []))
+  (assert-eq :b (c.some (fn [x: string] (when (= x :b) x)) [:a :b :c]))
+  (assert-eq nil (c.some (fn [x: string] (when (= x :z) x)) [:a :b :c]))
+  (assert-is (c.every? (fn [x: number] (> x 0)) [1 2 3]))
+  (assert-not (c.every? (fn [x: number] (> x 1)) [1 2 3]))
+  (assert-is (c.every? (fn [x: number] (> x 1)) [])))
+
+(deftest grouping
+  (assert-eq {:odd [1 3] :even [2]}
+             (c.group-by (fn [x: number] (if (= 0 (% x 2)) :even :odd)) [1 2 3]))
+  (assert-eq {:a 2 :b 1} (c.frequencies [:a :b :a]))
+  (assert-eq [[1 2] [3 4]] (c.partition 2 [1 2 3 4 5]))
+  (assert-eq [] (c.partition 3 [1 2]))
+  (assert-eq [1 2 3] (c.distinct [1 2 1 3 2])))
+
+(deftest sorting
+  (assert-eq [:a :bb :ccc] (c.sort-by (fn [s: string] (# s)) [:ccc :a :bb]))
+  (testing "keeps the order of equal keys"
+    (assert-eq [{:k 1 :v :x} {:k 1 :v :y} {:k 2 :v :z}]
+               (c.sort-by (fn [e: {:k number :v string}] e.k)
+                          [{:k 2 :v :z} {:k 1 :v :x} {:k 1 :v :y}])))
+  (testing "leaves its argument alone"
+    (local xs [3 1 2])
+    (c.sort-by c.identity xs)
+    (assert-eq [3 1 2] xs)))
+
+(deftest tables
+  (local sorted (fn [xs: [any]] (c.sort-by tostring xs)))
+  (assert-eq [:a :b] (sorted (c.keys {:a 1 :b 2})))
+  (assert-eq [1 2] (sorted (c.vals {:a 1 :b 2})))
+  (assert-eq {:a 1 :b 3 :c 4} (c.merge {:a 1 :b 2} {:b 3} {:c 4}))
+  (assert-eq {} (c.merge))
+  (assert-eq 1 (c.count {:a 1}))
+  (assert-eq 3 (c.count [1 2 3]))
+  (assert-eq 3 (c.count "abc"))
+  (assert-eq 0 (c.count nil))
+  (assert-is (c.empty? {}))
+  (assert-is (c.empty? ""))
+  (assert-is (c.empty? nil))
+  (assert-not (c.empty? [1])))
+
+(deftest nested
+  (local data {:a {:b {:c 1}}})
+  (assert-eq 1 (c.get-in data [:a :b :c]))
+  (assert-eq nil (c.get-in data [:a :x :c]))
+  (assert-eq :none (c.get-in data [:a :b :c :d] :none))
+  (assert-eq data (c.get-in data []))
+  (assert-eq {:a {:b {:c 2}}} (c.assoc-in data [:a :b :c] 2))
+  (assert-eq {:a {:b {:c 1}} :x {:y 1}} (c.assoc-in data [:x :y] 1))
+  (assert-eq {:k 1} (c.assoc-in nil [:k] 1))
+  (assert-eq {:a {:b {:c 11}}} (c.update-in data [:a :b :c] (fn [x: number] (+ x 10))))
+  (testing "copies the tables along the path and nothing else"
+    (local changed (c.assoc-in data [:a :z] 0))
+    (assert-eq {:a {:b {:c 1}}} data)
+    (assert-is (= data.a.b changed.a.b)))
+  (assert-not (pcall c.assoc-in {:a 1} [:a :b] 2))
+  (assert-not (pcall c.assoc-in {} [] 2)))
+
+(deftest strings
+  (assert-eq [:a :b :c] (c.split "a,b,c" ","))
+  (assert-eq [:a "" :b] (c.split "a..b" "."))
+  (assert-eq "1, 2, 3" (c.join ", " [1 2 3]))
+  (assert-eq "" (c.join ", " []))
+  (assert-eq "a b" (c.trim "  a b \n"))
+  (assert-eq "" (c.trim "   "))
+  (assert-is (c.starts-with? "taro" "ta"))
+  (assert-not (c.starts-with? "taro" "ro"))
+  (assert-is (c.ends-with? "taro" "ro"))
+  (assert-is (c.ends-with? "taro" ""))
+  (assert-not (c.ends-with? "ro" "taro"))
+  (assert-is (c.includes? "a.b" "."))
+  (assert-not (c.includes? "ab" "."))
+  (assert-eq [:a :b ""] (c.lines "a\r\nb\n\n"))
+  (assert-eq [:a :b] (c.lines "a\nb"))
+  (assert-eq [] (c.lines "")))
+
+(deftest sets
+  (local a (c.set [1 2 3]))
+  (local b (c.set [2 3 4]))
+  (assert-eq {1 true 2 true 3 true} a)
+  (assert-eq (c.set [1 2 3 4]) (c.union a b))
+  (assert-eq (c.set [2 3]) (c.intersection a b))
+  (assert-eq (c.set [1]) (c.difference a b)))
+
+(deftest functions
+  (assert-eq 5 (c.identity 5))
+  (assert-eq 4 ((c.comp c.inc (fn [x: number] (* x 2))) 1.5))
+  (assert-eq 6 ((c.partial (fn [a: number b: number c: number] (+ a b c)) 1 2) 3))
+  (assert-eq [1 nil 3] ((c.partial (fn [...] [...]) 1 nil) 3))
+  (assert-eq 2 (c.inc 1))
+  (assert-eq 0 (c.dec 1)))

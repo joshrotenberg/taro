@@ -59,7 +59,7 @@
                         (table.insert parts (view item)))
                       (.. "[" (table.concat parts " ") "]"))
                   (do (each [_ key (ipairs (sorted-keys value))]
-                        (local shown (if (and (= (type key) "string") (key:match "^[%a_][%w_%-?!]*$"))
+                        (local shown (if (and (= (type key) "string") (string.match key "^[%a_][%w_%-?!]*$"))
                                          (.. ":" key)
                                          (view key)))
                         (table.insert parts (.. shown " " (view (. value key)))))

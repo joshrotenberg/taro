@@ -33,6 +33,7 @@ git config core.hooksPath .githooks
 | `tests/codegen.py` | Strict [`luau-analyze`](https://github.com/luau-lang/luau), `--codegen` runs and native assembly checks |
 | `tests/format.luau` | Formatter cases, and checks that examples are formatted, run with `lune` |
 | `tests/docs.luau` | Examples in `docs/reference.md`, `docs/fennel.md` and `README.md`, run with `lune` |
+| `tests/lib/` | Tests of the libraries in `lib/`, run with `taro test` and checked with `taro check` |
 | `scripts/test.sh` | Runs every check that CI runs |
 | `.githooks/commit-msg` | Optional hook that rejects commit subjects that are not Conventional Commits; `tests/commit-msg.sh` tests it |
 | `examples/` | Example programs, compiled and run by the codegen tests |

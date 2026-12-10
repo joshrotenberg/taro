@@ -1,0 +1,250 @@
+; The core library: functions for arrays, tables, strings and sets. Require it with
+; (local c (require :@taro/core)). Every function is eager, a function that gives a table
+; gives a new one, and none changes its arguments. A set is a table whose keys are its
+; members, each mapped to true.
+
+; Arrays
+
+(fn map<T,U> [f: (-> [T] U) xs: [T]] -> [U]
+  "An array of (f x) for each x in xs."
+  (local result: [U] [])
+  (each [i x (ipairs xs)]
+    (tset result i (f x)))
+  result)
+
+(fn filter<T> [pred: (-> [T] any) xs: [T]] -> [T]
+  "An array of the items of xs for which (pred x) is truthy."
+  (local result: [T] [])
+  (each [_ x (ipairs xs)]
+    (when (pred x)
+      (table.insert result x)))
+  result)
+
+(fn keep<T,U> [f: (-> [T] U?) xs: [T]] -> [U]
+  "An array of the values of (f x) for each x in xs, leaving out nil."
+  (local result: [U] [])
+  (each [_ x (ipairs xs)]
+    (local value (f x))
+    (when (~= nil value)
+      (table.insert result value)))
+  result)
+
+(fn reduce<T,A> [f: (-> [A T] A) init: A xs: [T]] -> A
+  "Combines the items of xs from the left: (f (f init x1) x2) and so on."
+  (var result init)
+  (each [_ x (ipairs xs)]
+    (set result (f result x)))
+  result)
+
+(fn some<T,U> [f: (-> [T] U?) xs: [T]] -> U?
+  "The first truthy value of (f x) for an x in xs, or nil."
+  (var found: U? nil)
+  (each [_ x (ipairs xs) &until found]
+    (local value (f x))
+    (when value
+      (set found value)))
+  found)
+
+(fn every?<T> [pred: (-> [T] any) xs: [T]] -> boolean
+  "Whether (pred x) is truthy for every x in xs."
+  (var result true)
+  (each [_ x (ipairs xs) &until (not result)]
+    (when (not (pred x))
+      (set result false)))
+  result)
+
+(fn group-by<T,K> [f: (-> [T] K) xs: [T]] -> {[K] [T]}
+  "A table mapping each value of (f x) to an array of the items that gave it, in order."
+  (local groups: {[K] [T]} {})
+  (each [_ x (ipairs xs)]
+    (local key (f x))
+    (local group (. groups key))
+    (if group
+        (table.insert group x)
+        (tset groups key [x])))
+  groups)
+
+(fn frequencies<T> [xs: [T]] -> {[T] number}
+  "A table mapping each distinct item of xs to the number of times it occurs."
+  (local counts: {[T] number} {})
+  (each [_ x (ipairs xs)]
+    (tset counts x (+ (or (. counts x) 0) 1)))
+  counts)
+
+(fn partition<T> [n: number xs: [T]] -> [[T]]
+  "An array of arrays of n items each, taken in order. Items left over at the end are dropped."
+  (assert (and (= n (math.floor n)) (> n 0)) "partition expects a positive whole number")
+  (local result: [[T]] [])
+  (for [start 1 (- (+ (# xs) 1) n) n]
+    (table.insert result (table.move xs start (- (+ start n) 1) 1 [])))
+  result)
+
+(fn sort-by<T> [key: (-> [T] any) xs: [T]] -> [T]
+  "An array of the items of xs, ordered by (key x) with <. Items with equal keys keep their order."
+  (local decorated: [{:key any :index number :item T}] [])
+  (each [i x (ipairs xs)]
+    (table.insert decorated {:key (key x) :index i :item x}))
+  (table.sort decorated (fn [a: any b: any] -> boolean
+                          (if (= a.key b.key)
+                              (< a.index b.index)
+                              (< a.key b.key))))
+  (icollect [_ entry (ipairs decorated)] entry.item))
+
+(fn distinct<T> [xs: [T]] -> [T]
+  "An array of the items of xs without repeats, each where it first occurs."
+  (local seen: {[T] boolean} {})
+  (local result: [T] [])
+  (each [_ x (ipairs xs)]
+    (when (not (. seen x))
+      (tset seen x true)
+      (table.insert result x)))
+  result)
+
+; Tables
+
+(fn keys<K,V> [t: {[K] V}] -> [K]
+  "An array of the keys of t, in the order that pairs gives them."
+  (icollect [key (pairs t)] key))
+
+(fn vals<K,V> [t: {[K] V}] -> [V]
+  "An array of the values of t, in the order that pairs gives them."
+  (icollect [_ value (pairs t)] value))
+
+(fn merge<K,V> [...: {[K] V}] -> {[K] V}
+  "A table with the entries of each table given. A later table's value for a key wins."
+  (local result: {[K] V} {})
+  (each [_ t (ipairs [...])]
+    (each [key value (pairs t)]
+      (tset result key value)))
+  result)
+
+(fn get-in [t: any path: [any] default: any] -> any
+  "The value found by looking up each key of path in turn, or default where there is none."
+  (var value t)
+  (each [_ key (ipairs path) &until (= nil value)]
+    (set value (if (= (type value) "table") (. value key) nil)))
+  (if (= nil value) default value))
+
+(fn assoc-in [t: (| {[any] any} nil) path: [any] value: any] -> {[any] any}
+  "A copy of t with value at path. Copies each table along the path; makes one where none is."
+  (assert (> (# path) 0) "assoc-in expects a path with at least one key")
+  (fn put [inner: any depth: number] -> {[any] any}
+    (when (and (~= nil inner) (~= (type inner) "table"))
+      (error (.. "assoc-in: the value at key " (tostring (. path (- depth 1))) " is not a table") 0))
+    (local result: {[any] any} (if inner (table.clone inner) {}))
+    (local key (. path depth))
+    (tset result key (if (= depth (# path))
+                         value
+                         (put (. result key) (+ depth 1))))
+    result)
+  (put t 1))
+
+(fn update-in [t: (| {[any] any} nil) path: [any] f: (-> [any] any)] -> {[any] any}
+  "A copy of t, as assoc-in makes, with the value at path replaced by (f value)."
+  (assoc-in t path (f (get-in t path))))
+
+(fn count [x: (| {[any] any} string nil)] -> number
+  "The number of entries in a table, of bytes in a string, or 0 for nil."
+  (if (= (type x) "string")
+      (# x)
+      (= (type x) "table")
+      (accumulate [n 0 _ (pairs x)] (+ n 1))
+      0))
+
+(fn empty? [x: (| {[any] any} string nil)] -> boolean
+  "Whether x is a table with no entries, an empty string, or nil."
+  (if (= (type x) "string")
+      (= x "")
+      (= (type x) "table")
+      (= nil (next x))
+      true))
+
+; Strings
+
+(fn split [s: string separator: string] -> [string]
+  "An array of the parts of s between occurrences of separator, which is plain text."
+  (string.split s separator))
+
+(fn join [separator: string xs: [any]] -> string
+  "The items of xs as text, with separator between them."
+  (table.concat (icollect [_ x (ipairs xs)] (tostring x)) separator))
+
+(fn trim [s: string] -> string
+  "s without whitespace at either end."
+  (or (s:match "^%s*(.-)%s*$") s))
+
+(fn starts-with? [s: string prefix: string] -> boolean
+  "Whether s begins with prefix."
+  (= (s:sub 1 (# prefix)) prefix))
+
+(fn ends-with? [s: string suffix: string] -> boolean
+  "Whether s ends with suffix."
+  (or (= suffix "") (= (s:sub (- (# suffix))) suffix)))
+
+(fn includes? [s: string text: string] -> boolean
+  "Whether text occurs in s, as plain text."
+  (~= nil (string.find s text 1 true)))
+
+(fn lines [s: string] -> [string]
+  "An array of the lines of s, split at \n or \r\n. A final line break does not add an empty line."
+  (local result: [string] [])
+  (each [line (string.gmatch (.. s "\n") "(.-)\r?\n")]
+    (table.insert result line))
+  (when (and (> (# result) 0) (= (. result (# result)) "") (or (= s "") (ends-with? s "\n")))
+    (table.remove result))
+  result)
+
+; Sets
+
+(fn to-set<T> [xs: [T]] -> {[T] true}
+  "A set of the items of xs."
+  (collect [_ x (ipairs xs)] (values x true)))
+
+(fn union<T> [a: {[T] true} b: {[T] true}] -> {[T] true}
+  "A set of the members of a and of b."
+  (local result: {[T] true} (table.clone a))
+  (each [x (pairs b)]
+    (tset result x true))
+  result)
+
+(fn intersection<T> [a: {[T] true} b: {[T] true}] -> {[T] true}
+  "A set of the members of a that are also in b."
+  (collect [x (pairs a)] (when (. b x) (values x true))))
+
+(fn difference<T> [a: {[T] true} b: {[T] true}] -> {[T] true}
+  "A set of the members of a that are not in b."
+  (collect [x (pairs a)] (when (not (. b x)) (values x true))))
+
+; Functions and numbers
+
+(fn identity<T> [x: T] -> T
+  "x itself."
+  x)
+
+(fn comp<A,B,C> [f: (-> [B] C) g: (-> [A] B)] -> (-> [A] C)
+  "A function that gives (f (g x)). Nest calls to compose more than two."
+  (fn [x: A] -> C (f (g x))))
+
+(fn partial<R> [f: (-> [...any] R) ...: any] -> (-> [...any] R)
+  "A function that calls f with the arguments given here, followed by its own."
+  (local bound (table.pack ...))
+  ; Wrap f once per bound value, since only ... passes every value on to a call.
+  (var result f)
+  (for [i 1 bound.n]
+    (local inner result)
+    (local value (. bound i))
+    (set result (fn [...: any] -> R (inner value ...))))
+  result)
+
+(fn inc [x: number] -> number
+  "x plus 1."
+  (+ x 1))
+
+(fn dec [x: number] -> number
+  "x minus 1."
+  (- x 1))
+
+{: map : filter : keep : reduce : some : every? : group-by : frequencies : partition : sort-by
+ : distinct : keys : vals : merge : get-in : assoc-in : update-in : count : empty? : split : join
+ : trim : starts-with? : ends-with? : includes? : lines :set to-set : union : intersection
+ : difference : identity : comp : partial : inc : dec}

@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 luau-analyze src/*.luau
 luau tests/unit.luau
 "${PYTHON:-python3}" tests/codegen.py
+lune run cli.luau check tests/lib
+lune run cli.luau test tests/lib
 lune run tests/docs.luau
 lune run tests/format.luau
 sh tests/commit-msg.sh

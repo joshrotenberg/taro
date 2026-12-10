@@ -246,6 +246,10 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 	end
 	local emit: (Node, Env) -> string
+	-- A call that operation is compiling as an operand. An operator takes one value from each
+	-- operand, so the call needs no parentheses, and Luau refines through type(x) == "string"
+	-- only when the call is bare.
+	local bareCall: Node? = nil
 	local statement: (Node, Env, Tail) -> string
 	local comprehension: (Node, Env) -> (string, string)
 	-- Readable Luau names for names that are not Luau identifiers, such as make_xs for
@@ -818,7 +822,10 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return "(" .. mark(node) .. first .. " " .. infix[op] .. " " .. rest .. ")"
 		end
 		local parts = sequence(operands, env, function(operand)
-			return emit(operand, env)
+			bareCall = operand
+			local code = emit(operand, env)
+			bareCall = nil
+			return code
 		end)
 		return "(" .. mark(node) .. table.concat(parts, " " .. infix[op] .. " ") .. ")"
 	end
@@ -2285,6 +2292,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 
 	emit = function(node: Node, env: Env): string
 		local items = node.items
+		local bare = bareCall == node
+		bareCall = nil
 		-- Literals carry markers so a type error in an argument points at the argument.
 		if node.kind == "number" then
 			local value = specialNumbers[node.value] or node.value
@@ -2437,6 +2446,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		-- require returns one value, and luau-analyze only sees a module's exported types
 		-- through a bare require("path") call.
 		if op == "require" and not env.require then
+			return mark(node) .. call(node, env)
+		end
+		if bare then
 			return mark(node) .. call(node, env)
 		end
 		-- Parenthesize calls so a final argument or table element stays single-valued.

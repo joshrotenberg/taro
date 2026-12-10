@@ -1,7 +1,7 @@
 -- Checks the formatter:
 --   * each case formats to its expected text;
---   * every .taro file under examples/, bench/ and lib/ is already formatted, and formats back to
---     itself with its indentation removed;
+--   * every .taro file under examples/, bench/, lib/ and tests/lib/ is already formatted,
+--     and formats back to itself with its indentation removed;
 --   * formatting every Taro block in the docs keeps the forms the reader sees, and a
 --     second pass changes nothing.
 local fs = require("@lune/fs")
@@ -24,6 +24,8 @@ end
 local cases: {{string}} = {
 	{ "( print   \"a\"  )", "(print \"a\")\n" },
 	{ "(fn f [x]\nx)", "(fn f [x]\n  x)\n" },
+	{ "(fn map<T,U> [f xs]\nxs)", "(fn map<T,U> [f xs]\n  xs)\n" },
+	{ "(deftest adds\n(assert-eq 2 (+ 1 1)))", "(deftest adds\n  (assert-eq 2 (+ 1 1)))\n" },
 	{ "(fn @native f [x] -> number\n(+ x 1))", "(fn @native f [x] -> number\n  (+ x 1))\n" },
 	{ "(foo a\nb)", "(foo a\n     b)\n" },
 	{ "(foo\na\nb)", "(foo\n  a\n  b)\n" },
@@ -144,7 +146,7 @@ local function files(dir: string): {string}
 end
 
 local programs = files("examples")
-for _, dir in { "bench/taro", "lib" } do
+for _, dir in { "bench/taro", "lib", "tests/lib" } do
 	for _, path in files(dir) do
 		table.insert(programs, path)
 	end
