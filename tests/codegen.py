@@ -548,6 +548,127 @@ class CodegenTests(unittest.TestCase):
                          f"{script.as_posix()}:2:21: TypeError: Expected this to be 'number', but got 'string'\n")
         self.assertFalse((self.directory / ".taro-check").exists())
 
+    def test_current_directory(self):
+        # Bytes, so Windows does not write CRLF, which fmt --check would report.
+        (self.directory / "a.taro").write_bytes(b"(print 1)\n")
+        for command in [["check", "."], ["fmt", "--check", "."], ["build", ".", "-o", "out"]]:
+            with self.subTest(command=command):
+                result = subprocess.run(["lune", "run", str(ROOT / "cli.luau"), *command],
+                                        cwd=self.directory, text=True, capture_output=True)
+                self.assertEqual((result.returncode, result.stderr.split("\n")[0]),
+                                 (0, "compiled 1 .taro file to out" if command[0] == "build" else ""))
+
+    def test_libraries(self):
+        def taro(*args):
+            return run("lune", "run", "cli.luau", *args, check=False)
+
+        prelude = "(local t (require :@taro/test)) "
+        self.assertEqual(taro("-e", prelude + '(t.view {:b [1 "x"] :a true 3 4 "a b" {}})').stdout,
+                         '"{3 4 :a true \\"a b\\" [] :b [1 \\"x\\"]}"\n')
+        self.assertEqual(taro("-e", prelude + "(t.equal? [1 {:a [2]}] [1 {:a [2]}])").stdout, "true\n")
+        self.assertEqual(taro("-e", prelude + "(t.equal? {:a 1} {:a 1 :b 2})").stdout, "false\n")
+        for code, error in [
+            ("(t.eq [1 2] [1 3])", "expected [1 2], got [1 3]"),
+            ('(t.eq 1 2 "sum")', "sum: expected 1, got 2"),
+            ("(t.ne {:a 1} {:a 1})", "expected a value other than {:a 1}"),
+            ("(t.truthy nil)", "expected a truthy value, got nil"),
+            ("(t.falsy 0)", "expected nil or false, got 0"),
+        ]:
+            with self.subTest(code=code):
+                result = taro("-e", prelude + "\n" + code)
+                self.assertEqual((result.returncode, result.stderr), (1, f"-e:2:1: {error}\n"))
+        self.assertEqual(taro("-e", prelude + "(t.eq [1] [1]) (t.ne 1 2) (t.truthy 0) (t.falsy false)").stdout, "")
+        self.assertEqual(taro("check", "lib").returncode, 0)
+        result = taro("-e", "(require :@taro/missing)")
+        self.assertEqual((result.returncode, result.stderr), (1, "-e:1:1: -e: cannot find module @taro/missing\n"))
+
+        src = self.directory / "src"
+        src.mkdir()
+        main = src / "main.taro"
+        main.write_text('(local t (require :@taro/test))\n(print (t.view [1 :a]))\n')
+        self.assertEqual(taro("run", main).stdout, '[1 "a"]\n')
+        self.assertEqual(taro("check", main).returncode, 0)
+        out = self.directory / "out"
+        self.assertEqual(taro("build", src, "-o", out).returncode, 0)
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()),
+                         [".luaurc", ".taro/test.luau", "main.luau"])
+        self.assertEqual(run("lune", "run", "main.luau", cwd=out).stdout, '[1 "a"]\n')
+        result = taro("build", main, "-o", self.directory / "main.luau")
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, f"{main.as_posix()}: requires @taro/test; build its directory to include the library\n"))
+
+        main.write_text('(local t (require :@taro/test))\n(local n: number (t.view 1))\n(print n)\n')
+        result = taro("check", main)
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, f"{main.as_posix()}:2:18: TypeError: Expected this to be 'number', but got 'string'\n"))
+
+    def test_test_command(self):
+        def taro(*args):
+            return subprocess.run(["lune", "run", str(ROOT / "cli.luau"), *args],
+                                  cwd=self.directory, text=True, capture_output=True)
+
+        (self.directory / "src").mkdir()
+        (self.directory / "src" / "calc.taro").write_text(
+            "(fn double [x: number] -> number (* x 2))\n{: double}\n")
+        tests = self.directory / "test"
+        tests.mkdir()
+        (tests / "calc_test.taro").write_text(
+            "(import-macros :@taro/test)\n"
+            "(local calc (require :../src/calc))\n"
+            "(deftest doubles\n"
+            "  (testing \"small numbers\"\n"
+            "    (assert-eq 4 (calc.double 2))\n"
+            "    (assert-ne 5 (calc.double 2))\n"
+            "    (assert-is (> (calc.double 2) 3))\n"
+            "    (assert-not (= 3 (calc.double 2)))\n"
+            "    (assert-match {:a [_ 2]} {:a [1 2]})))\n")
+        self.assertEqual(taro("check", "test").returncode, 0)
+        result = taro("test")
+        self.assertEqual((result.returncode, result.stdout), (0, "1 test, 1 passed, 0 failed\n"))
+        self.assertEqual(taro("run", "test/calc_test.taro").stdout, "")
+
+        (tests / "fail-test.taro").write_text(
+            "(import-macros :@taro/test)\n"
+            "(deftest equal\n"
+            "  (testing \"outer\"\n"
+            "    (testing \"inner\"\n"
+            "      (assert-eq [1 2] [1 (+ 1 2)]))))\n"
+            "(deftest matches (assert-match {:a 1} {:a 2} \"shape\"))\n"
+            "(deftest truthy (assert-is nil))\n"
+            "(deftest crashes (error \"boom\"))\n")
+        result = taro("test", "test")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.splitlines(), [
+            "FAIL equal",
+            "  test/fail-test.taro:5:7: outer: inner: [1 (+ 1 2)]: expected [1 2], got [1 3]",
+            "FAIL matches",
+            "  test/fail-test.taro:6:18: shape: expected a match for {:a 1}, got {:a 2}",
+            "FAIL truthy",
+            "  test/fail-test.taro:7:17: nil: expected a truthy value, got nil",
+            "FAIL crashes",
+            "  test/fail-test.taro:8:18: boom",
+            "5 tests, 1 passed, 4 failed",
+        ])
+
+        result = taro("test", "--match", "doub")
+        self.assertEqual((result.returncode, result.stdout), (0, "1 test, 1 passed, 0 failed\n"))
+        result = taro("test", "--match", "nothing")
+        self.assertEqual((result.returncode, result.stdout), (1, "0 tests, 0 passed, 0 failed\n"))
+        result = taro("test", "src")
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, "no test files: their names end in _test.taro or -test.taro\n"))
+        result = taro("test", "missing")
+        self.assertEqual((result.returncode, result.stderr), (1, "missing: no such file or directory\n"))
+
+        (tests / "fail-test.taro").write_text("(import-macros :@taro/test)\n(deftest broken\n")
+        result = taro("test")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.splitlines(), [
+            "ERROR test/fail-test.taro",
+            "  test/fail-test.taro:2:1: unclosed list, expected )",
+            "1 test, 1 passed, 0 failed, 1 file did not load",
+        ])
+
     def test_eval(self):
         def taro(*args):
             return run("lune", "run", "cli.luau", *args, check=False)
@@ -576,6 +697,10 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run(binary, "--version").stdout, version)
         self.assertEqual(run(binary, "run", "examples/inventory/main.taro").stdout, "stock = 35\n")
         self.assertIn("taro> 3\n", run(binary, "repl", input="(+ 1 2)\n").stdout)
+        self.assertEqual(run(binary, "-e", "(local t (require :@taro/test)) (t.view [1])").stdout, '"[1]"\n')
+        spec = self.directory / "spec_test.taro"
+        spec.write_text("(import-macros :@taro/test)\n(deftest sums (assert-eq 2 (+ 1 1)))\n")
+        self.assertEqual(run(binary, "test", spec).stdout, "1 test, 1 passed, 0 failed\n")
         run(binary, "check", "examples/inventory")
 
     def test_type_errors(self):

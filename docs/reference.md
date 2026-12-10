@@ -32,9 +32,10 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro fmt path` | Format a file, or every `.taro` file under a directory, in place |
 | `taro fmt --check path` | List the files that formatting would change, with exit code 1 if there are any |
 | `taro fmt -` | Format standard input to standard output |
+| `taro test paths...` | Run the tests in each `*_test.taro` and `*-test.taro` file under `paths`, by default `.`. See [Tests](#tests) |
 | `taro --version` | Print the version |
 
-Each command except `fmt` and `--version` takes `--native`. Errors and diagnostics go to stderr.
+Each command except `fmt` and `--version` takes `--native`. `test` also takes `--match text`, which runs only the tests whose names contain `text`. Errors and diagnostics go to stderr.
 
 A file can start with a `#!` line, which the compiler and the formatter skip, so a script can run directly:
 
@@ -56,6 +57,69 @@ After `chmod +x hello.taro`, `./hello.taro a b` prints `hello a b`. Script argum
 For strict type diagnostics, run `lune run cli.luau check file.taro`. It compiles the file and every module it reaches through relative requires into a temporary `.taro-check` directory, analyzes the result with `luau-analyze`, removes the directory, and rewrites each diagnostic's position to the `.taro` file. The temporary directory sits in the deepest directory that holds all of those modules, so `.luaurc` files there and above apply. Positions resolve to the nearest enclosing form: each statement, call, operator, string, number and table literal is mapped, while a name resolves to the form around it. The exit code is `luau-analyze`'s.
 
 A `@lune/...` require checks against the type definitions that `lune setup` writes to `~/.lune/.typedefs/<version>`, for the Lune version running `taro`. `check` runs `lune setup` if they are missing, copies them into `.taro-check/.lune`, and points a `.luaurc` alias there.
+
+## Libraries
+
+Libraries that ship with Taro are required as `@taro/<name>`, in `require` and `import-macros`. They are Taro modules, embedded in the `taro` executable and kept in `lib/` in the repository.
+
+| Command | `@taro/` requires |
+| --- | --- |
+| `run`, `-e`, `repl` | Compile and load the library on first use |
+| `check` | Compile the libraries a program reaches into `.taro-check/.taro`, reached through an alias in `.taro-check/.luaurc`, so callers are type-checked |
+| `build src -o out` | Write the libraries the output requires to `out/.taro`, and an alias for them to `out/.luaurc`, so `out` runs on its own in Lune |
+| `build file.taro -o file.luau` | Report an error: build the file's directory instead |
+
+### Tests
+
+`taro test` loads each test file, which registers its tests with `deftest`, and then runs the tests in order. It prints each failure with its `.taro` position, then a summary, and exits with code 1 if a test failed, a file did not load, or no test ran. Test files import the macros from `@taro/test`:
+
+```clojure
+(import-macros :@taro/test)
+(local calc (require :../src/calc))
+
+(deftest doubles
+  (testing "small numbers"
+    (assert-eq 4 (calc.double 2))
+    (assert-is (> (calc.double 2) 3))))
+```
+
+| Macro | Meaning |
+| --- | --- |
+| `(deftest name body ...)` | Register a test. A failed assertion or an error ends it |
+| `(testing "description" body ...)` | Run the body, adding the description to the messages of assertions that fail in it |
+| `(assert-eq expected actual message)` | `actual` equals `expected`, comparing tables by their contents |
+| `(assert-ne unexpected actual message)` | `actual` differs from `unexpected` |
+| `(assert-is value message)` | `value` is neither `nil` nor `false` |
+| `(assert-not value message)` | `value` is `nil` or `false` |
+| `(assert-match pattern value message)` | `value` matches the `case` pattern |
+
+`message` is optional and defaults to the source of the tested form, so a failure reads:
+
+```
+FAIL doubles
+  test/calc_test.taro:5:5: small numbers: (calc.double 2): expected 4, got 5
+```
+
+The names follow [fennel-test](https://gitlab.com/andreyorst/fennel-test). `taro check` checks test files like any other. `taro run` on a test file only registers its tests.
+
+The assertions are also functions of the module, for use without macros. Each raises an error at the line that called it, prefixed with the optional `message`:
+
+| Function | Fails unless |
+| --- | --- |
+| `(eq expected actual message)` | `actual` equals `expected`, comparing tables by their contents |
+| `(ne unexpected actual message)` | `actual` differs from `unexpected` |
+| `(truthy value message)` | `value` is neither `nil` nor `false` |
+| `(falsy value message)` | `value` is `nil` or `false` |
+| `(equal? a b)` | Not an assertion: whether `a` and `b` are equal, comparing tables by their contents |
+| `(view value)` | Not an assertion: text for a value, with strings quoted and table keys sorted |
+| `(no-match pattern value message)` | Always fails, reporting that `value` does not match the pattern text `pattern` |
+
+```clojure
+(local t (require :@taro/test))
+(t.eq [1 2] [1 3] "pair")
+```
+
+This fails with `pair: expected [1 2], got [1 3]`.
 
 ## Language
 
@@ -161,7 +225,7 @@ A local name can contain `-`, `?` and `!`, which Luau identifiers cannot. In the
 | `(var count! 0)` | `local count_bang = 0` |
 | `(local my-value 1) (local my_value 2)` | `local __taro_6d792d76616c7565 = 1` |
 
-A name keeps an encoded form, `__taro_` and the hex of its bytes, when its readable name is written anywhere in the module, as `my_value` is in the last row, or when two names would share one, such as `a?` and `a-p`. So a readable name never refers to or hides a name the module writes, including a global. Names that start with `__taro_`, and the names `type` and `table`, are always encoded. Top-level names in the REPL are always encoded, since later entries can write any name. Only local names change: string keys such as `{:first-name n}` and fields such as `t.my-key` keep their text.
+A name keeps an encoded form, `__taro_` and the hex of its bytes, when its readable name is written anywhere in the module, as `my_value` is in the last row, or when two names would share one, such as `a?` and `a-p`. So a readable name never refers to or hides a name the module writes, including a global. Names that start with `__taro_`, and the names `type` and `table`, are always encoded. Top-level names in the REPL are always encoded, since later entries can write any name. Only local names change: string keys such as `{:first-name n}` and fields such as `t.my-key` and `t.empty?` keep their text.
 
 ## Destructuring
 

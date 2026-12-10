@@ -27,7 +27,8 @@ git config core.hooksPath .githooks
 | `src/format.luau` | Formatter for `taro fmt` |
 | `src/taro.luau` | Compiler: nodes to a Luau module |
 | `cli.luau` | [Lune](https://github.com/lune-org/lune) command-line driver |
-| `scripts/bundle.luau` | Bundles `cli.luau` and `src/` into one file for `lune build` |
+| `lib/` | Libraries that ship with Taro, required as `@taro/<name>` |
+| `scripts/bundle.luau` | Bundles `cli.luau`, `src/` and `lib/` into one file for `lune build` |
 | `tests/unit.luau` | Runtime results and compile errors, run with `luau` |
 | `tests/codegen.py` | Strict [`luau-analyze`](https://github.com/luau-lang/luau), `--codegen` runs and native assembly checks |
 | `tests/format.luau` | Formatter cases, and checks that examples are formatted, run with `lune` |
@@ -47,7 +48,7 @@ git config core.hooksPath .githooks
 - Add tests for each new form: a runtime `check` and compile-error `rejects` cases in `tests/unit.luau`, and a strict-analyzer case in `tests/codegen.py` when the form affects types or generated statements.
 - Add a new special form or operator to the lists in `editors/vscode/syntaxes/taro.tmLanguage.json`.
 - Document new forms in `docs/reference.md`, and in `docs/fennel.md` when Fennel has a counterpart. `tests/docs.luau` checks that each ` ```taro ` or ` ```clojure ` block compiles, that a ` ```luau ` block after one appears in its output, and that each row of a table headed `Taro | Luau` compiles to output containing its Luau, where ` ... ` matches any text. A `<!-- doctest: forms -->` line before a table adds `forms` before each row, for names the rows need.
-- Format changed `.taro` files with `lune run cli.luau fmt <path>`. `tests/format.luau` fails on an unformatted file under `examples/` or `bench/`.
+- Format changed `.taro` files with `lune run cli.luau fmt <path>`. `tests/format.luau` fails on an unformatted file under `examples/`, `bench/` or `lib/`.
 - Generated code must pass `luau-analyze` in `--!strict` mode.
 - Update `docs/reference.md`. Do not edit `CHANGELOG.md`; release-please writes it from PR titles.
 - Title the PR and write each commit as a Conventional Commit; see [Commit messages](#commit-messages). Put a line such as "Closes #123" in the PR body.
@@ -80,6 +81,7 @@ feat(macros)!: drop the one-argument import-macros form
 | `types` | `src/types.luau` and type syntax |
 | `fmt` | `src/format.luau` and `taro fmt` |
 | `cli`, `repl` | `cli.luau` |
+| `lib` | `lib/` |
 | `vscode` | `editors/vscode/` |
 | `docs`, `bench`, `ci`, `release` | Documentation, benchmarks, workflows, release tooling |
 

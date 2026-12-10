@@ -4,7 +4,7 @@
 #   git config core.hooksPath .githooks
 # The types and scopes must match .github/workflows/pr-title.yml; tests/commit-msg.sh checks.
 TYPES="feat fix perf refactor docs test ci build chore revert"
-SCOPES="reader compiler macros types fmt cli repl vscode docs bench ci release"
+SCOPES="reader compiler macros types fmt cli repl lib vscode docs bench ci release"
 
 subject=$(sed -n '/^[^#]/{p;q;}' "$1")
 case "$subject" in

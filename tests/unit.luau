@@ -745,6 +745,8 @@ emits("(fn f [first-arg] first-arg)", "local function f(first_arg)\n\treturn fir
 emits("(each [_ item-name (ipairs [])] (print item-name))", "for _, item_name in ipairs({}) do")
 emits('(local {: first-name} {:first-name "Ada"})', 'local first_name = __taro_tmp1["first-name"]')
 emits("(local t {:my-key 1}) (print t.my-key)", 'print(t["my-key"])')
+emits("(local t {:empty? 1}) (set t.done! t.empty?)", 't["done!"] = t["empty?"]')
+check("(local t {:empty? #(= nil (next $))}) (t.empty? {})", true)
 emits("(case [1] [head-item] head-item)", "local head_item = ")
 -- A readable name that the module writes, or that two names share, keeps the encoded form.
 emits("(local my-value 1) (local my_value 2)", "local __taro_6d792d76616c7565 = 1\nlocal my_value = 2")

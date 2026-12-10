@@ -38,6 +38,7 @@ jobs:
             fmt
             cli
             repl
+            lib
             vscode
             docs
             bench
