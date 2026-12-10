@@ -37,8 +37,9 @@ jobs:
           mkdir -p "$HOME/bin"
           curl -sSfL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU}/luau-${{ matrix.luau }}.zip"
           curl -sSfL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE}/lune-${LUNE}-${{ matrix.lune }}.zip"
-          unzip -q luau.zip -d "$HOME/bin"
-          unzip -q lune.zip -d "$HOME/bin"
+          # Python's zipfile, since the Windows runners no longer have unzip.
+          python -m zipfile -e luau.zip "$HOME/bin"
+          python -m zipfile -e lune.zip "$HOME/bin"
           chmod +x "$HOME/bin"/*
           if command -v cygpath >/dev/null; then
             cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
