@@ -79,6 +79,10 @@ emits("(export-type Box<T> {:value T})", "export type Box<T> = {value: T}")
 emits("(type-alias Pair<A,B> {:a A :b B})", "type Pair<A, B> = {a: A, b: B}")
 emits("(fn pair<A,B> [a: A b: B] -> (values A B) (values a b))", "local function pair<A, B>(a: A, b: B): (A, B)")
 check("(fn pair<A,B> [a: A b: B] -> (values A B) (values a b)) (local (x y) (pair 1 :s)) (.. x y)", "1s")
+-- An operator takes one value from each operand, so a call operand needs no parentheses, and
+-- Luau refines x through type(x) == "string".
+emits('(fn f [x: (| string number)] (if (= (type x) "string") (# x) x))', 'if (type(x) == "string")')
+emits("(local t [1]) (print (+ (# t) (math.abs -1)))", "((# t) + math.abs((-1)))")
 -- A field of any table can be set, including a global's.
 emits("(set unknown.x 1) (set _G.name 2)", "unknown.x = 1\n_G.name = 2")
 emits("(local geo (require :./geo))", 'local geo = require("./geo")')
