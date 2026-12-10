@@ -10,7 +10,7 @@ This page groups the planned work into phases and links each piece to its issue.
 | --- | --- |
 | Language | Most Fennel forms, macros, pattern matching, strict Luau types. See [fennel.md](fennel.md) |
 | Binary | One `taro` executable for Linux, macOS and Windows, built on [Lune](https://github.com/lune-org/lune) |
-| Startup | About 21 ms for `taro run hello.taro`, of which Lune itself takes about 18 ms. Babashka quotes about 17 ms |
+| Startup | About 21 ms for `taro hello.taro`, of which Lune itself takes about 18 ms. Babashka quotes about 17 ms |
 | Runtime libraries | Lune's `fs`, `process`, `net`, `serde` (JSON, YAML, TOML), `regex`, `datetime`, `stdio` and `task`, reachable with `require` |
 | Tools | `run`, `repl`, `build`, `check`, `fmt`, a VS Code extension for highlighting and formatting |
 | Missing | Tests, a core library, editor integration beyond highlighting, a task runner, dependencies |

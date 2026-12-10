@@ -27,7 +27,7 @@ class CodegenTests(unittest.TestCase):
         source = self.directory / "case.taro"
         target = self.directory / "case.luau"
         source.write_text(program)
-        target.write_text(run("lune", "run", "cli.luau", *flags, source).stdout)
+        target.write_text(run("lune", "run", "cli.luau", "-c", *flags, source).stdout)
         return target
 
     def test_native_targets(self):
@@ -476,7 +476,7 @@ class CodegenTests(unittest.TestCase):
 
     def test_output_file(self):
         out = self.directory / "nested" / "triangular.luau"
-        result = run("lune", "run", "cli.luau", "examples/triangular.taro", "-o", out)
+        result = run("lune", "run", "cli.luau", "-c", "examples/triangular.taro", "-o", out)
         self.assertEqual(result.stdout, "")
         self.assertEqual(run("luau", out).stdout, "total = 21\n")
 
@@ -502,6 +502,34 @@ class CodegenTests(unittest.TestCase):
         result = run("lune", "run", "cli.luau", "run", main, check=False)
         self.assertEqual(result.returncode, 1)
         self.assertIn("cannot find module ./missing", result.stderr)
+
+    def test_default_command(self):
+        def taro(*args, **kwargs):
+            return run("lune", "run", str(ROOT / "cli.luau"), *args, check=False, **kwargs)
+
+        main = self.directory / "main.taro"
+        main.write_text("(print (+ 1 2) ...)\n")
+        self.assertEqual(taro(main, "a", "-b").stdout, "3 a -b\n")
+        self.assertEqual(taro("--native", main, "-o", "x").stdout, "3 -o x\n")
+        for flag in ["-c", "--compile"]:
+            with self.subTest(flag=flag):
+                self.assertIn("print((1 + 2), ...)", taro(flag, main).stdout)
+        out = self.directory / "main.luau"
+        self.assertEqual(taro("-c", main, "-o", out).returncode, 0)
+        self.assertIn("print((1 + 2), ...)", out.read_text())
+        self.assertEqual(taro("-c").returncode, 2)
+
+        result = taro("-", "x", input='(print :stdin ...)\n(+ 1 1)\n')
+        self.assertEqual((result.returncode, result.stdout), (0, "stdin x\n"))
+        result = taro("-", input='\n(error "bad")\n')
+        self.assertEqual((result.returncode, result.stderr), (1, "stdin:2:1: bad\n"))
+        self.assertEqual(taro("-e", "-", input="(+ 1 2)").stdout, "3\n")
+
+        self.assertIn("taro> 3\n", taro(input="(+ 1 2)\n").stdout)
+        # A command name wins over a file of the same name; ./ names the file.
+        named = self.directory / "test"
+        named.write_text("(print :file)\n")
+        self.assertEqual(taro("./test", cwd=self.directory).stdout, "file\n")
 
     def test_repl(self):
         session = (

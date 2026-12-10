@@ -261,7 +261,7 @@ def main():
     print()
 
     def taro_compile(source_path, target_path, *flags):
-        target_path.write_text(run([lune, "run", ROOT / "cli.luau", *flags, source_path], cwd=ROOT).stdout)
+        target_path.write_text(run([lune, "run", ROOT / "cli.luau", "-c", *flags, source_path], cwd=ROOT).stdout)
 
     # Compile the benchmarks --------------------------------------------------
     sizes = []
@@ -380,9 +380,9 @@ def main():
 
     # Whole command, including process start and loading the compiler.
     cli_rows = []
-    taro_cli = [lune, "run", ROOT / "cli.luau", out / "big.taro"]
+    taro_cli = [lune, "run", ROOT / "cli.luau", "-c", out / "big.taro"]
     samples = [timed(taro_cli, cwd=ROOT)[0] for _ in range(3)]
-    cli_rows.append(["`lune run cli.luau big.taro`", fmt_s(statistics.median(samples))])
+    cli_rows.append(["`lune run cli.luau -c big.taro`", fmt_s(statistics.median(samples))])
     taro_compile(out / "big.taro", out / "big.luau")
     big_out = [["Taro", taro_lines, count_lines((out / "big.luau").read_text())]]
     checks = [timed([luau, "-O2", out / "big.luau"])[1]]

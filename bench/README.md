@@ -81,7 +81,7 @@ Bytecode is the size of `luau-compile --binary -O2` of each output. Taro indents
 
 | Whole command, process wall time | Seconds |
 | --- | --- |
-| `lune run cli.luau big.taro` | 0.955 |
+| `lune run cli.luau -c big.taro` | 0.955 |
 | `fennel --compile big.fnl` (lua5.4) | 5.839 |
 
 The output is 50,007 lines for Taro and 54,006 for Fennel. Both compilers are slightly superlinear: per 1000 lines on `luau -O2`, Taro took 20 ms on a 1305-line input (`--functions 100`), 23 ms at 5205 lines and 29 ms at 26,005 lines. Fennel on LuaJIT took 78, 106 and 131 ms.
