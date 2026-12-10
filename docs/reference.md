@@ -478,6 +478,8 @@ A `require` call compiles without the surrounding parentheses that other calls g
 (local answer: number (unbox {:value 42}))
 ```
 
+A generic function or type alias lists its type parameters in the name, separated by commas without spaces: `(fn pair<A,B> [a: A b: B] -> (values A B) (values a b))`.
+
 Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type` after the parameter vector to declare a return type. Omitted annotations use Luau’s inference.
 
 | Taro type or expression | Generated Luau |

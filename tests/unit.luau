@@ -76,6 +76,9 @@ local function emits(source, expected)
 end
 emits("(export-type Point {:x number :y number})", "export type Point = {x: number, y: number}")
 emits("(export-type Box<T> {:value T})", "export type Box<T> = {value: T}")
+emits("(type-alias Pair<A,B> {:a A :b B})", "type Pair<A, B> = {a: A, b: B}")
+emits("(fn pair<A,B> [a: A b: B] -> (values A B) (values a b))", "local function pair<A, B>(a: A, b: B): (A, B)")
+check("(fn pair<A,B> [a: A b: B] -> (values A B) (values a b)) (local (x y) (pair 1 :s)) (.. x y)", "1s")
 -- A field of any table can be set, including a global's.
 emits("(set unknown.x 1) (set _G.name 2)", "unknown.x = 1\n_G.name = 2")
 emits("(local geo (require :./geo))", 'local geo = require("./geo")')

@@ -177,7 +177,18 @@ local function read(source: string, filename: string): {Node}
 			table.insert(parent.items, node)
 			settle()
 		else
-			while offset <= #source and not source:sub(offset, offset):match("[%s%(%)%[%]{};\"'`,]") do
+			-- Inside the angle brackets of a generic name, such as map<T,U>, a comma separates
+			-- the parameters instead of starting an unquote.
+			local angles = 0
+			while offset <= #source do
+				local char = peek()
+				if char:match("[%s%(%)%[%]{};\"'`]") or (char == "," and angles == 0) then
+					break
+				elseif char == "<" then
+					angles += 1
+				elseif char == ">" and angles > 0 then
+					angles -= 1
+				end
 				take()
 			end
 			local value = source:sub(start, offset - 1)
