@@ -549,7 +549,8 @@ class CodegenTests(unittest.TestCase):
         self.assertFalse((self.directory / ".taro-check").exists())
 
     def test_current_directory(self):
-        (self.directory / "a.taro").write_text("(print 1)\n")
+        # Bytes, so Windows does not write CRLF, which fmt --check would report.
+        (self.directory / "a.taro").write_bytes(b"(print 1)\n")
         for command in [["check", "."], ["fmt", "--check", "."], ["build", ".", "-o", "out"]]:
             with self.subTest(command=command):
                 result = subprocess.run(["lune", "run", str(ROOT / "cli.luau"), *command],
