@@ -1,5 +1,37 @@
-; Assertions for tests, required as @taro/test. Each raises an error that describes the
-; failure, reported at the line that called it.
+; Tests, run by `taro test`. Import the macros with (import-macros :@taro/test), or require
+; the module for the assertions as functions. Each assertion raises an error that describes
+; the failure, reported at the line that called it.
+
+(macro deftest [name ...]
+  (assert-compile (sym? name) "deftest expects a name" name)
+  `((. (require :@taro/test) :register) ,(. name :value) (fn [] ,@...)))
+
+(macro testing [description ...]
+  `((. (require :@taro/test) :run-testing) ,description (fn [] ,@...)))
+
+(macro assert-eq [expected actual message]
+  `((. (require :@taro/test) :eq) ,expected ,actual ,(or message (view actual))))
+
+(macro assert-ne [unexpected actual message]
+  `((. (require :@taro/test) :ne) ,unexpected ,actual ,(or message (view actual))))
+
+(macro assert-is [value message]
+  `((. (require :@taro/test) :truthy) ,value ,(or message (view value))))
+
+(macro assert-not [value message]
+  `((. (require :@taro/test) :falsy) ,value ,(or message (view value))))
+
+(macro assert-match [pattern value message]
+  `(let [value# ,value]
+     (case value#
+       ,pattern nil
+       _ ((. (require :@taro/test) :no-match) ,(view pattern) value# ,(or message (view value))))))
+
+; Tests that deftest registered, in order, for `taro test` to run.
+(local tests: [{:name string :test (-> [] any)}] [])
+
+; The descriptions of the testing forms being run, innermost last.
+(local descriptions: [string] [])
 
 (fn sorted-keys [t: {[any] any}] -> [any]
   (local keys: [any] [])
@@ -48,7 +80,25 @@
           same)))
 
 (fn fail [message: string? text: string] -> never
-  (error (if message (.. message ": " text) text) 3))
+  (local parts: [string] [])
+  (each [_ description (ipairs descriptions)]
+    (table.insert parts description))
+  (when message
+    (table.insert parts message))
+  (table.insert parts text)
+  (error (table.concat parts ": ") 3))
+
+(fn register [name: string test: (-> [] any)]
+  "Registers a test for `taro test`."
+  (table.insert tests {: name : test}))
+
+(fn run-testing [description: string f: (-> [] any)]
+  "Runs f, adding description to the messages of the assertions that fail in it."
+  (table.insert descriptions description)
+  (local (ok err) (pcall f))
+  (table.remove descriptions)
+  (when (not ok)
+    (error err 0)))
 
 (fn eq [expected: any actual: any message: string?]
   "Fails unless actual equals expected, comparing tables by their contents."
@@ -70,4 +120,8 @@
   (when value
     (fail message (.. "expected nil or false, got " (view value)))))
 
-{: view : equal? : eq : ne : truthy : falsy}
+(fn no-match [pattern: string value: any message: string?]
+  "Fails, reporting that value does not match pattern."
+  (fail message (.. "expected a match for " pattern ", got " (view value))))
+
+{: view : equal? : eq : ne : truthy : falsy : no-match : register : run-testing : tests}

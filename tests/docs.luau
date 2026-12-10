@@ -13,8 +13,17 @@ local files = { "docs/reference.md", "docs/fennel.md", "README.md" }
 local failures: {string} = {}
 local checked = 0
 
+-- Examples can import macros from the libraries in lib/, as `@taro/<name>`.
+local function readModule(required: string): (string, string)
+	local name = required:match("^@taro/(.+)$")
+	if not name then
+		error("examples can only import macros from @taro/ libraries, got " .. required, 0)
+	end
+	return fs.readFile("lib/" .. name .. ".taro"), required
+end
+
 local function compile(source: string): (boolean, string)
-	local ok, result = pcall(taro.compile, source, "doc.taro")
+	local ok, result = pcall(taro.compile, source, "doc.taro", { readModule = readModule })
 	return ok, tostring(result)
 end
 

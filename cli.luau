@@ -18,6 +18,8 @@ Usage:
   taro check [--native] <file-or-dir>           Type-check with luau-analyze, reporting .taro positions
   taro fmt [--check] <file-or-dir>              Format files in place, or list files that need it
   taro fmt -                                    Format standard input to standard output
+  taro test [--native] [--match <text>] [paths...]
+                                                Run the tests in *_test.taro files under paths
   taro --version                                Print the version
 
 From a checkout, `lune run cli.luau` takes the same arguments.
@@ -31,7 +33,8 @@ end
 -- Arguments
 local args = table.clone(process.args)
 local command = "print"
-if args[1] == "build" or args[1] == "check" or args[1] == "run" or args[1] == "repl" or args[1] == "fmt" then
+if args[1] == "build" or args[1] == "check" or args[1] == "run" or args[1] == "repl" or args[1] == "fmt"
+	or args[1] == "test" then
 	command = table.remove(args, 1) :: string
 end
 local native = false
@@ -40,6 +43,8 @@ local output: string? = nil
 local given: string? = nil
 -- Arguments after the file of `run` go to the program.
 local programArgs: {string} = {}
+local testPaths: {string} = {}
+local testMatch: string? = nil
 local i = 1
 while i <= #args do
 	local arg = args[i]
@@ -64,6 +69,11 @@ while i <= #args do
 		given = args[i + 1]
 		programArgs = table.move(args, i + 2, #args, 1, {})
 		break
+	elseif arg == "--match" and command == "test" and args[i + 1] and not testMatch then
+		testMatch = args[i + 1]
+		i += 1
+	elseif command == "test" and arg:sub(1, 1) ~= "-" then
+		table.insert(testPaths, arg)
 	elseif arg == "-o" and (command == "build" or command == "print") and args[i + 1] and not output then
 		output = args[i + 1]
 		i += 1
@@ -74,7 +84,7 @@ while i <= #args do
 	end
 	i += 1
 end
-if (command ~= "repl" and not given) or (command == "build" and not output) then
+if (command ~= "repl" and command ~= "test" and not given) or (command == "build" and not output) then
 	exitWith(usage, 2)
 end
 
@@ -399,6 +409,61 @@ if command == "eval" then
 		stdio.write(shownValues(results, 2) .. "\n")
 	end
 	process.exit(0)
+end
+
+if command == "test" then
+	local files: {string} = {}
+	for _, path in (if #testPaths > 0 then testPaths else { "." }) do
+		path = trim(path)
+		if fs.isDir(path) then
+			for _, relative in walk(path) do
+				if relative:match("[_%-]test%.taro$") then
+					table.insert(files, join(path, relative))
+				end
+			end
+		elseif fs.isFile(path) then
+			table.insert(files, path)
+		else
+			exitWith(path .. ": no such file or directory", 1)
+		end
+	end
+	if #files == 0 then
+		exitWith("no test files: their names end in _test.taro or -test.taro", 1)
+	end
+
+	-- Loading a file registers its tests with @taro/test; then they run in order.
+	local library = requireFrom("test")("@taro/test")
+	local tests: {{name: string, test: () -> ()}} = library.tests
+	local ran, failed, broken = 0, 0, 0
+	for _, file in files do
+		local first = #tests + 1
+		local loaded, problem = pcall(function()
+			loadFile(file)()
+		end)
+		if not loaded then
+			broken += 1
+			stdio.write(("ERROR %s\n  %s\n"):format(file, locateError(tostring(problem), maps)))
+			continue
+		end
+		for at = first, #tests do
+			local entry = tests[at]
+			if testMatch and not entry.name:find(testMatch, 1, true) then
+				continue
+			end
+			ran += 1
+			local ok, err = pcall(entry.test)
+			if not ok then
+				failed += 1
+				stdio.write(("FAIL %s\n  %s\n"):format(entry.name, locateError(tostring(err), maps)))
+			end
+		end
+	end
+	local summary = ("%d test%s, %d passed, %d failed"):format(ran, if ran == 1 then "" else "s", ran - failed, failed)
+	if broken > 0 then
+		summary ..= (", %d file%s did not load"):format(broken, if broken == 1 then "" else "s")
+	end
+	stdio.write(summary .. "\n")
+	process.exit(if failed > 0 or broken > 0 or ran == 0 then 1 else 0)
 end
 
 local input = trim(given :: string)
