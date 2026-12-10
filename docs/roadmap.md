@@ -51,6 +51,7 @@ The Babashka-style layer on top of phases 1 and 2.
 
 | Issue | Work |
 | --- | --- |
+| [#102](https://github.com/joshrotenberg/taro/issues/102) | Run files by default (`taro file.taro`), `-c` to compile, the REPL with no arguments. Lands first |
 | [#95](https://github.com/joshrotenberg/taro/issues/95) | Scripting mode: libraries without `require`, `sh`, `-i`/`-o`, argument parsing |
 | [#96](https://github.com/joshrotenberg/taro/issues/96) | Task runner: `tasks.taro`, `taro task`, `taro tasks` |
 
@@ -69,11 +70,16 @@ Not yet filed:
 - `taro doc`, to generate documentation from docstrings
 - A Luau → Taro converter, like Fennel's antifennel
 
+## Decided
+
+| Decision | Outcome |
+| --- | --- |
+| What `taro file.taro` does | Runs the file, as `fennel file.fnl` and `bb file.clj` do. `taro -c file.taro` prints the compiled Luau, `taro` alone starts the REPL, and the subcommands stay, winning over a file of the same name. A breaking change, released as 0.2.0 ([#102](https://github.com/joshrotenberg/taro/issues/102)) |
+
 ## Open decisions
 
 | Decision | Options | Leaning |
 | --- | --- | --- |
-| What `taro file.taro` does | Print the compiled Luau (today), or run the file as `bb file.clj` does | Undecided; running would be a breaking change |
 | One binary or two | Scripting features in `taro`, or a separate tool | One binary |
 | Core library style | Clojure-style names, or Lua-style; eager or lazy | Clojure-style names, eager, table-based |
 | Runtime | Stay on Lune, or move to [Lute](https://github.com/luau-lang/lute) | Stay on Lune. Keep the compiler independent of it (it is plain Luau), and reach Lune through a small layer so a Lute host stays possible |
