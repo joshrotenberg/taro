@@ -20,7 +20,8 @@ class CodegenTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.directory = Path(temp.name)
+        # Resolved, so that Windows gives the long form of the path, not RUNNER~1.
+        self.directory = Path(temp.name).resolve()
 
     def compile(self, program, *flags):
         source = self.directory / "case.taro"
@@ -394,7 +395,7 @@ class CodegenTests(unittest.TestCase):
         out = self.directory / "out"
         result = run("lune", "run", "cli.luau", "build", project, "-o", out)
         self.assertEqual(result.stderr, f"compiled 3 .taro files to {out.as_posix()}\n")
-        self.assertEqual(sorted(str(p.relative_to(out)) for p in out.rglob("*.luau")),
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*.luau")),
                          ["lib/scale.luau", "main.luau", "shapes/corners.luau", "shapes/init.luau"])
         self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "18/4\n")
         self.assertEqual(run("lune", "run", "cli.luau", "run", main).stdout, "18/4\n")

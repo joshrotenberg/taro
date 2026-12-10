@@ -342,6 +342,24 @@ if command == "fmt" then
 	process.exit(if checkOnly and #changed > 0 then 1 else 0)
 end
 
+-- Before any path is read: the code can hold characters that are invalid in a Windows path.
+if command == "eval" then
+	-- The code is a module named -e, so errors read "-e:1:5:" and requires resolve from
+	-- the current directory.
+	local code, map = attempt(function()
+		return taro.compileWithMap(given :: string, "-e", { native = native, readModule = readModule })
+	end)
+	maps["-e"] = map
+	local chunk = luau.load(code, { debugName = "-e", environment = { require = requireFrom("-e") } })
+	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
+	if not results[1] then
+		exitWith(locateError(tostring(results[2]), maps), 1)
+	elseif results.n > 2 or (results.n == 2 and results[2] ~= nil) then
+		stdio.write(shownValues(results, 2) .. "\n")
+	end
+	process.exit(0)
+end
+
 local input = trim(given :: string)
 local isDirectory = fs.isDir(input)
 
@@ -371,22 +389,6 @@ if command == "run" then
 	process.exit(0)
 end
 
-if command == "eval" then
-	-- The code is a module named -e, so errors read "-e:1:5:" and requires resolve from
-	-- the current directory.
-	local code, map = attempt(function()
-		return taro.compileWithMap(given :: string, "-e", { native = native, readModule = readModule })
-	end)
-	maps["-e"] = map
-	local chunk = luau.load(code, { debugName = "-e", environment = { require = requireFrom("-e") } })
-	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
-	if not results[1] then
-		exitWith(locateError(tostring(results[2]), maps), 1)
-	elseif results.n > 2 or (results.n == 2 and results[2] ~= nil) then
-		stdio.write(shownValues(results, 2) .. "\n")
-	end
-	process.exit(0)
-end
 
 if command == "build" then
 	local out = trim(output :: string)
@@ -531,7 +533,7 @@ attempt(function()
 end, cleanup)
 
 -- Lune requires resolve to the type definitions `lune setup` writes for the running Lune
--- version, through an alias in the mirror. luau-analyze needs an absolute alias path.
+-- version, copied into the mirror and reached through an alias there.
 local usesLune = false
 for _, module in modules do
 	usesLune = usesLune or module.code:find('require%("@lune/') ~= nil
@@ -548,7 +550,13 @@ if usesLune then
 				error(`cannot find Lune {version} type definitions in {types}: run \`lune setup\` with Lune {version}`, 0)
 			end
 		end
-		fs.writeFile(join(mirror, ".luaurc"), `\{"aliases": \{"lune": "{types}"}}\n`)
+		-- A copy in the mirror, reached by a relative alias: luau-analyze on Windows rejects
+		-- an absolute one.
+		fs.writeDir(join(mirror, ".lune"))
+		for _, name in fs.readDir(types) do
+			fs.writeFile(join(mirror, ".lune/" .. name), fs.readFile(join(types, name)))
+		end
+		fs.writeFile(join(mirror, ".luaurc"), '{"aliases": {"lune": "./.lune"}}\n')
 	end, cleanup)
 end
 

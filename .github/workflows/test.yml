@@ -48,4 +48,6 @@ jobs:
       - name: Test
         env:
           PYTHON: python
+          # The tests write UTF-8 sources; Windows would use its ANSI code page.
+          PYTHONUTF8: "1"
         run: ./scripts/test.sh
