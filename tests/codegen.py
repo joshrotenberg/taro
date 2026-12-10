@@ -9,8 +9,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(*args, check=True, input=None):
-    result = subprocess.run(args, cwd=ROOT, text=True, capture_output=True, input=input)
+def run(*args, check=True, input=None, cwd=ROOT):
+    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, input=input)
     if check and result.returncode != 0:
         raise AssertionError(f"{args} exited with {result.returncode}:\n{result.stdout}{result.stderr}")
     return result
@@ -397,7 +397,8 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(result.stderr, f"compiled 3 .taro files to {out.as_posix()}\n")
         self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*.luau")),
                          ["lib/scale.luau", "main.luau", "shapes/corners.luau", "shapes/init.luau"])
-        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "18/4\n")
+        # luau on Windows cannot resolve requires from a module given by an absolute path.
+        self.assertEqual(run("luau", "--codegen", "main.luau", cwd=out).stdout, "18/4\n")
         self.assertEqual(run("lune", "run", "cli.luau", "run", main).stdout, "18/4\n")
 
         for target in [project, main]:
@@ -441,7 +442,7 @@ class CodegenTests(unittest.TestCase):
         out = self.directory / "out"
         run("lune", "run", "cli.luau", "build", self.directory, "-o", out)
         run("luau-analyze", out / "main.luau")
-        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "2\t1\n")
+        self.assertEqual(run("luau", "--codegen", "main.luau", cwd=out).stdout, "2\t1\n")
 
         # Diagnostics in expanded code point at the macro call.
         main.write_text('(import-macros :./control)\n(var s: string "a")\n(var n: number 1)\n(swap! s n)\n')
@@ -471,7 +472,7 @@ class CodegenTests(unittest.TestCase):
         out = self.directory / "inventory"
         run("lune", "run", "cli.luau", "check", "examples/inventory")
         run("lune", "run", "cli.luau", "build", "examples/inventory", "-o", out)
-        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "stock = 35\n")
+        self.assertEqual(run("luau", "--codegen", "main.luau", cwd=out).stdout, "stock = 35\n")
 
     def test_output_file(self):
         out = self.directory / "nested" / "triangular.luau"

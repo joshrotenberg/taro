@@ -522,9 +522,11 @@ end
 attempt(function()
 	for _, module in modules do
 		local relative = absolute(module.path):sub(if root == "/" then 2 else #root + 2)
-		local target = join(mirror, luauName(relative))
-		fs.writeDir(parent(target))
-		fs.writeFile(target, module.code)
+		-- Targets are relative to the mirror, where luau-analyze runs: on Windows it cannot
+		-- resolve requires from a module given by an absolute path.
+		local target = luauName(relative)
+		fs.writeDir(parent(join(mirror, target)))
+		fs.writeFile(join(mirror, target), module.code)
 		sources[target] = { path = module.path, map = module.map }
 		if checked[module.path] then
 			table.insert(targets, target)
@@ -550,8 +552,8 @@ if usesLune then
 				error(`cannot find Lune {version} type definitions in {types}: run \`lune setup\` with Lune {version}`, 0)
 			end
 		end
-		-- A copy in the mirror, reached by a relative alias: luau-analyze on Windows rejects
-		-- an absolute one.
+		-- A copy in the mirror, reached by a relative alias: luau-analyze on Windows does not
+		-- resolve an absolute one.
 		fs.writeDir(join(mirror, ".lune"))
 		for _, name in fs.readDir(types) do
 			fs.writeFile(join(mirror, ".lune/" .. name), fs.readFile(join(types, name)))
@@ -564,7 +566,7 @@ local analyzerArgs = { "--formatter=gnu" }
 for _, target in targets do
 	table.insert(analyzerArgs, target)
 end
-local analyzed = process.exec("luau-analyze", analyzerArgs)
+local analyzed = process.exec("luau-analyze", analyzerArgs, { cwd = mirror })
 cleanup()
 
 -- luau-analyze --formatter=gnu prints "file:line.column-line.column: Kind: message".
