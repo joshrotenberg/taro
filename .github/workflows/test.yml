@@ -7,20 +7,45 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            luau: ubuntu
+            lune: linux-x86_64
+          - os: macos-latest
+            luau: macos
+            lune: macos-aarch64
+          - os: windows-latest
+            luau: windows
+            lune: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - name: Install Luau and Lune from rokit.toml
         run: |
           version() { sed -n "s/^$1 = \".*@\(.*\)\"/\1/p" rokit.toml; }
           LUAU=$(version luau)
           LUNE=$(version lune)
           mkdir -p "$HOME/bin"
-          curl -sSfL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU}/luau-ubuntu.zip"
-          curl -sSfL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE}/lune-${LUNE}-linux-x86_64.zip"
+          curl -sSfL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU}/luau-${{ matrix.luau }}.zip"
+          curl -sSfL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE}/lune-${LUNE}-${{ matrix.lune }}.zip"
           unzip -q luau.zip -d "$HOME/bin"
           unzip -q lune.zip -d "$HOME/bin"
           chmod +x "$HOME/bin"/*
-          echo "$HOME/bin" >> "$GITHUB_PATH"
+          if command -v cygpath >/dev/null; then
+            cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
+          else
+            echo "$HOME/bin" >> "$GITHUB_PATH"
+          fi
       - name: Test
+        env:
+          PYTHON: python
         run: ./scripts/test.sh
