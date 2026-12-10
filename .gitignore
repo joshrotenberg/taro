@@ -8,3 +8,5 @@ examples/*.luau
 # Development dependencies of the VS Code extension
 editors/vscode/node_modules/
 *.vsix
+# Python bytecode from the codegen tests
+__pycache__/
