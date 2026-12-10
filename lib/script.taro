@@ -3,7 +3,7 @@
 (local process (require :@lune/process))
 
 ; What sh and sh! take after the program's arguments: the directory to run in, environment
-; variables to add, and text for the program's standard input.
+; variables to add, and text for the program's standard input (not on Windows).
 (export-type Options {:cwd (| string nil) :env (| {[string] string} nil) :stdin (| string nil)})
 
 ; A command line as text, quoting the words that are empty or hold spaces.
@@ -27,6 +27,9 @@
   (local program (table.remove args 1))
   (when (= nil program)
     (error (.. name " expects a program to run") 3))
+  ; Lune 0.10's process.exec gives a program no input from :stdin on Windows.
+  (when (and options.stdin (= process.os "windows"))
+    (error (.. name ": :stdin is not supported on Windows") 3))
   (local stream (if forward "forward" "default"))
   (local exec-options: process.ExecOptions
     {:cwd options.cwd :env options.env :stdio {:stdin options.stdin :stdout stream :stderr stream}})

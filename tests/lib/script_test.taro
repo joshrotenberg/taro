@@ -24,7 +24,9 @@
   (assert-eq "true" (sh "lune" "run" "../tests/lib/child.luau" "file" "script.taro" {:cwd "lib"})))
 
 (deftest sh-stdin
-  (assert-eq "fed" (sh "lune" "run" child "stdin" {:stdin "fed"})))
+  (if (= process.os "windows")
+      (fails-with "sh: :stdin is not supported on Windows" sh "lune" "run" child "stdin" {:stdin "fed"})
+      (assert-eq "fed" (sh "lune" "run" child "stdin" {:stdin "fed"}))))
 
 (deftest sh-failures
   (fails-with "lune run tests/lib/child.luau fail 3 exited with code 3: boom" sh "lune" "run" child "fail" "3")
