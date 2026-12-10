@@ -25,6 +25,7 @@ local cases: {{string}} = {
 	{ "( print   \"a\"  )", "(print \"a\")\n" },
 	{ "(fn f [x]\nx)", "(fn f [x]\n  x)\n" },
 	{ "(fn map<T,U> [f xs]\nxs)", "(fn map<T,U> [f xs]\n  xs)\n" },
+	{ "(deftest adds\n(assert-eq 2 (+ 1 1)))", "(deftest adds\n  (assert-eq 2 (+ 1 1)))\n" },
 	{ "(fn @native f [x] -> number\n(+ x 1))", "(fn @native f [x] -> number\n  (+ x 1))\n" },
 	{ "(foo a\nb)", "(foo a\n     b)\n" },
 	{ "(foo\na\nb)", "(foo\n  a\n  b)\n" },

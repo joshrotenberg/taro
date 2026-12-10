@@ -14,10 +14,12 @@ type Token = { kind: TokenKind, text: string, newlines: number }
 
 -- Forms whose body is indented two spaces from the opening bracket, whatever follows
 -- the head on its line. Other lists, including `if` and `do`, align their items with the
--- first argument when it is on the head's line.
+-- first argument when it is on the head's line. `deftest` and `testing` are the macros of
+-- the @taro/test library.
 local bodyForms: {[string]: boolean} = {}
 for name in ([[fn macro local var set tset let when while for each icollect collect fcollect
-	accumulate faccumulate case match case-try match-try catch doto comment type-alias export-type]]):gmatch("%S+") do
+	accumulate faccumulate case match case-try match-try catch doto comment type-alias export-type
+	deftest testing]]):gmatch("%S+") do
 	bodyForms[name] = true
 end
 
