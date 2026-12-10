@@ -1,7 +1,7 @@
 -- Checks the formatter:
 --   * each case formats to its expected text;
---   * every .taro file under examples/, bench/ and lib/ is already formatted, and formats back to
---     itself with its indentation removed;
+--   * every .taro file under examples/, bench/, lib/ and tests/lib/ is already formatted,
+--     and formats back to itself with its indentation removed;
 --   * formatting every Taro block in the docs keeps the forms the reader sees, and a
 --     second pass changes nothing.
 local fs = require("@lune/fs")
@@ -146,7 +146,7 @@ local function files(dir: string): {string}
 end
 
 local programs = files("examples")
-for _, dir in { "bench/taro", "lib" } do
+for _, dir in { "bench/taro", "lib", "tests/lib" } do
 	for _, path in files(dir) do
 		table.insert(programs, path)
 	end

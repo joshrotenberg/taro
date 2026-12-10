@@ -75,13 +75,13 @@ Not yet filed:
 | Decision | Outcome |
 | --- | --- |
 | What `taro file.taro` does | Runs the file, as `fennel file.fnl` and `bb file.clj` do. `taro -c file.taro` prints the compiled Luau, `taro` alone starts the REPL, and the subcommands stay, winning over a file of the same name. A breaking change, released as 0.2.0 ([#102](https://github.com/joshrotenberg/taro/issues/102)) |
+| Core library style | Clojure-style names, function first and collection last. Eager and table-based: no lazy sequences or persistent structures. Required as `@taro/core` ([#92](https://github.com/joshrotenberg/taro/issues/92)) |
 
 ## Open decisions
 
 | Decision | Options | Leaning |
 | --- | --- | --- |
 | One binary or two | Scripting features in `taro`, or a separate tool | One binary |
-| Core library style | Clojure-style names, or Lua-style; eager or lazy | Clojure-style names, eager, table-based |
 | Runtime | Stay on Lune, or move to [Lute](https://github.com/luau-lang/lute) | Stay on Lune. Keep the compiler independent of it (it is plain Luau), and reach Lune through a small layer so a Lute host stays possible |
 
 ## Background

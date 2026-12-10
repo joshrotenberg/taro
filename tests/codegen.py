@@ -602,6 +602,15 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr),
                          (1, f"{main.as_posix()}:2:18: TypeError: Expected this to be 'number', but got 'string'\n"))
 
+        main.write_text('(local c (require :@taro/core))\n(print (c.join " " (c.map c.inc [1 2])))\n')
+        self.assertEqual(taro("run", main).stdout, "2 3\n")
+        self.assertEqual(taro("check", main).returncode, 0)
+        main.write_text('(local c (require :@taro/core))\n(local n: [string] (c.map c.inc [1 2]))\n(print n)\n')
+        result = taro("check", main)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{main.as_posix()}:2:20: TypeError: Expected this to be '{{string}}', but got '{{number}}'",
+                      result.stderr)
+
     def test_test_command(self):
         def taro(*args):
             return subprocess.run(["lune", "run", str(ROOT / "cli.luau"), *args],
@@ -698,6 +707,7 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(run(binary, "run", "examples/inventory/main.taro").stdout, "stock = 35\n")
         self.assertIn("taro> 3\n", run(binary, "repl", input="(+ 1 2)\n").stdout)
         self.assertEqual(run(binary, "-e", "(local t (require :@taro/test)) (t.view [1])").stdout, '"[1]"\n')
+        self.assertEqual(run(binary, "-e", "((. (require :@taro/core) :inc) 1)").stdout, "2\n")
         spec = self.directory / "spec_test.taro"
         spec.write_text("(import-macros :@taro/test)\n(deftest sums (assert-eq 2 (+ 1 1)))\n")
         self.assertEqual(run(binary, "test", spec).stdout, "1 test, 1 passed, 0 failed\n")

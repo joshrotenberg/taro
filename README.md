@@ -13,7 +13,7 @@ Taro is a small [Lisp](https://en.wikipedia.org/wiki/Lisp_(programming_language)
 - Output is a standalone Luau module with `--!strict`, checked by [`luau-analyze`](https://github.com/luau-lang/luau).
 - Type annotations, generics and type aliases map directly to Luau types.
 - `@native` and `(native)` request Luau native code generation.
-- No runtime library: the generated code depends only on Luau.
+- No runtime library: the generated code depends only on Luau, and on the libraries that ship with Taro, such as `@taro/core`, only where it requires them.
 
 > **Status: experimental.** The language is changing, and releases before 1.0 can break code. See the [roadmap](#roadmap) and [releases](https://github.com/joshrotenberg/taro/releases).
 

@@ -121,6 +121,52 @@ The assertions are also functions of the module, for use without macros. Each ra
 
 This fails with `pair: expected [1 2], got [1 3]`.
 
+### Core
+
+`@taro/core` holds the functions most programs need for arrays, tables, strings and sets. It is written in Taro, versioned with the compiler, and typed with generics, so `taro check` checks the calls. Every function is eager, a function that gives a table gives a new one, and none changes its arguments. Collection functions take the function first and the array last, as in Clojure. A set is a table whose keys are its members, each mapped to `true`.
+
+```clojure
+(local c (require :@taro/core))
+(local words (c.split "the cat and the hat" " "))
+(print (c.join "," (c.distinct words)))
+(print (. (c.frequencies words) :the))
+(print (c.get-in {:a {:b 1}} [:a :b]))
+```
+
+| Function | Gives |
+| --- | --- |
+| `(map f xs)` | An array of `(f x)` for each `x` in `xs` |
+| `(filter pred xs)` | The items for which `(pred x)` is truthy |
+| `(keep f xs)` | The values of `(f x)`, leaving out `nil` |
+| `(reduce f init xs)` | `(f (f init x1) x2)` and so on; `init` is required |
+| `(some f xs)` | The first truthy value of `(f x)`, or `nil` |
+| `(every? pred xs)` | Whether `(pred x)` is truthy for every item; `true` for an empty array |
+| `(group-by f xs)` | A table from each value of `(f x)` to the items that gave it, in order |
+| `(frequencies xs)` | A table from each distinct item to the number of times it occurs |
+| `(partition n xs)` | Arrays of `n` items each; items left over at the end are dropped |
+| `(sort-by key xs)` | The items ordered by `(key x)` with `<`; items with equal keys keep their order |
+| `(distinct xs)` | The items without repeats, each where it first occurs |
+| `(keys t)`, `(vals t)` | The keys or values of a table, in the order `pairs` gives them |
+| `(merge t ...)` | A table with the entries of each table; a later table's value for a key wins |
+| `(get-in t path default)` | The value found by looking up each key of `path` in turn, or `default` (optional) where there is none |
+| `(assoc-in t path value)` | A copy of `t` with `value` at `path`. Copies each table along the path, starts a new one where a key is missing, and raises an error where a value on the path is not a table |
+| `(update-in t path f)` | A copy of `t` with the value at `path` replaced by `(f value)` |
+| `(count x)` | The entries in a table, the bytes in a string, or 0 for `nil` |
+| `(empty? x)` | Whether `x` is a table with no entries, an empty string, or `nil` |
+| `(split s separator)` | The parts of `s` between occurrences of `separator`, which is plain text, not a pattern |
+| `(join separator xs)` | The items as text, with `separator` between them |
+| `(trim s)` | `s` without whitespace at either end |
+| `(starts-with? s prefix)`, `(ends-with? s suffix)`, `(includes? s text)` | Whether `s` begins with, ends with or contains the text |
+| `(lines s)` | The lines of `s`, split at `\n` or `\r\n`; a final line break does not add an empty line |
+| `(set xs)` | A set of the items |
+| `(union a b)`, `(intersection a b)`, `(difference a b)` | The members of either set, of both, or of `a` only |
+| `(identity x)` | `x` |
+| `(comp f g)` | A function that gives `(f (g x))`; nest calls to compose more |
+| `(partial f arg ...)` | A function that calls `f` with these arguments, followed by its own |
+| `(inc x)`, `(dec x)` | `x` plus or minus 1 |
+
+`set` is a special form, so destructuring the module as `(local {: set} ...)` does not work; call it as `c.set`.
+
 ## Language
 
 | Source | Meaning |
