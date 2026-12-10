@@ -117,7 +117,7 @@ end
 local function walk(root: string, skip: string?): {string}
 	local found: {string} = {}
 	local function visit(relative: string)
-		local names = fs.readDir(join(root, relative))
+		local names = fs.readDir(if relative == "" then root else join(root, relative))
 		table.sort(names)
 		for _, name in names do
 			local path = join(relative, name)

@@ -548,6 +548,15 @@ class CodegenTests(unittest.TestCase):
                          f"{script.as_posix()}:2:21: TypeError: Expected this to be 'number', but got 'string'\n")
         self.assertFalse((self.directory / ".taro-check").exists())
 
+    def test_current_directory(self):
+        (self.directory / "a.taro").write_text("(print 1)\n")
+        for command in [["check", "."], ["fmt", "--check", "."], ["build", ".", "-o", "out"]]:
+            with self.subTest(command=command):
+                result = subprocess.run(["lune", "run", str(ROOT / "cli.luau"), *command],
+                                        cwd=self.directory, text=True, capture_output=True)
+                self.assertEqual((result.returncode, result.stderr.split("\n")[0]),
+                                 (0, "compiled 1 .taro file to out" if command[0] == "build" else ""))
+
     def test_libraries(self):
         def taro(*args):
             return run("lune", "run", "cli.luau", *args, check=False)
