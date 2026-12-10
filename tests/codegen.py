@@ -9,15 +9,19 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def run(*args, check=True, input=None):
-    return subprocess.run(args, cwd=ROOT, text=True, capture_output=True, check=check, input=input)
+def run(*args, check=True, input=None, cwd=ROOT):
+    result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, input=input)
+    if check and result.returncode != 0:
+        raise AssertionError(f"{args} exited with {result.returncode}:\n{result.stdout}{result.stderr}")
+    return result
 
 
 class CodegenTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.directory = Path(temp.name)
+        # Resolved, so that Windows gives the long form of the path, not RUNNER~1.
+        self.directory = Path(temp.name).resolve()
 
     def compile(self, program, *flags):
         source = self.directory / "case.taro"
@@ -359,8 +363,8 @@ class CodegenTests(unittest.TestCase):
         result = run("lune", "run", "cli.luau", "check", source, check=False)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.splitlines(), [
-            f"{source}:4:10: TypeError: Expected this to be 'number', but got 'string'",
-            f"{source}:6:3: TypeError: Expected this to be 'string', but got 'number'",
+            f"{source.as_posix()}:4:10: TypeError: Expected this to be 'number', but got 'string'",
+            f"{source.as_posix()}:6:3: TypeError: Expected this to be 'string', but got 'number'",
         ])
         self.assertEqual(sorted(p.name for p in self.directory.iterdir()), ["bad.taro"])
 
@@ -390,10 +394,11 @@ class CodegenTests(unittest.TestCase):
 
         out = self.directory / "out"
         result = run("lune", "run", "cli.luau", "build", project, "-o", out)
-        self.assertEqual(result.stderr, f"compiled 3 .taro files to {out}\n")
-        self.assertEqual(sorted(str(p.relative_to(out)) for p in out.rglob("*.luau")),
+        self.assertEqual(result.stderr, f"compiled 3 .taro files to {out.as_posix()}\n")
+        self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob("*.luau")),
                          ["lib/scale.luau", "main.luau", "shapes/corners.luau", "shapes/init.luau"])
-        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "18/4\n")
+        # luau on Windows cannot resolve requires from a module given by an absolute path.
+        self.assertEqual(run("luau", "--codegen", "main.luau", cwd=out).stdout, "18/4\n")
         self.assertEqual(run("lune", "run", "cli.luau", "run", main).stdout, "18/4\n")
 
         for target in [project, main]:
@@ -407,7 +412,7 @@ class CodegenTests(unittest.TestCase):
             '(print (shapes.area s))\n')
         result = run("lune", "run", "cli.luau", "check", main, check=False)
         self.assertEqual(result.returncode, 1)
-        self.assertIn(f"{main}:2:", result.stderr)
+        self.assertIn(f"{main.as_posix()}:2:", result.stderr)
         self.assertIn("TypeError", result.stderr)
         self.assertFalse((project / ".taro-check").exists())
 
@@ -437,13 +442,13 @@ class CodegenTests(unittest.TestCase):
         out = self.directory / "out"
         run("lune", "run", "cli.luau", "build", self.directory, "-o", out)
         run("luau-analyze", out / "main.luau")
-        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "2\t1\n")
+        self.assertEqual(run("luau", "--codegen", "main.luau", cwd=out).stdout, "2\t1\n")
 
         # Diagnostics in expanded code point at the macro call.
         main.write_text('(import-macros :./control)\n(var s: string "a")\n(var n: number 1)\n(swap! s n)\n')
         result = run("lune", "run", "cli.luau", "check", main, check=False)
         self.assertEqual(result.returncode, 1)
-        self.assertIn(f"{main}:4:", result.stderr)
+        self.assertIn(f"{main.as_posix()}:4:", result.stderr)
 
     def test_examples(self):
         life = "........\n..#.....\n...#....\n.###....\n" + "........\n" * 4
@@ -467,7 +472,7 @@ class CodegenTests(unittest.TestCase):
         out = self.directory / "inventory"
         run("lune", "run", "cli.luau", "check", "examples/inventory")
         run("lune", "run", "cli.luau", "build", "examples/inventory", "-o", out)
-        self.assertEqual(run("luau", "--codegen", out / "main.luau").stdout, "stock = 35\n")
+        self.assertEqual(run("luau", "--codegen", "main.luau", cwd=out).stdout, "stock = 35\n")
 
     def test_output_file(self):
         out = self.directory / "nested" / "triangular.luau"
@@ -491,7 +496,7 @@ class CodegenTests(unittest.TestCase):
         main.write_text('(print :before)\n\n(error "boom")\n')
         result = run("lune", "run", "cli.luau", "run", main, check=False)
         self.assertEqual((result.returncode, result.stdout), (1, "before\n"))
-        self.assertEqual(result.stderr, f"{main}:3:1: boom\n")
+        self.assertEqual(result.stderr, f"{main.as_posix()}:3:1: boom\n")
 
         main.write_text("(local lib (require :./missing))\n")
         result = run("lune", "run", "cli.luau", "run", main, check=False)
@@ -540,7 +545,7 @@ class CodegenTests(unittest.TestCase):
         result = run("lune", "run", "cli.luau", "check", script, check=False)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr,
-                         f"{script}:2:21: TypeError: Expected this to be 'number', but got 'string'\n")
+                         f"{script.as_posix()}:2:21: TypeError: Expected this to be 'number', but got 'string'\n")
         self.assertFalse((self.directory / ".taro-check").exists())
 
     def test_eval(self):
@@ -548,7 +553,8 @@ class CodegenTests(unittest.TestCase):
             return run("lune", "run", "cli.luau", *args, check=False)
 
         self.assertEqual(taro("-e", "(+ 1 2)").stdout, "3\n")
-        self.assertEqual(taro("-e", '(values 1 "s" nil)').stdout, '1\t"s"\tnil\n')
+        result = taro("-e", '(values 1 "s" nil)')
+        self.assertEqual((result.stdout, result.stderr), ('1\t"s"\tnil\n', ""))
         self.assertEqual(taro("-e", "(print ...)", "a", "-b").stdout, "a -b\n")
         self.assertEqual(taro("-e", "nil").stdout, "")
         self.assertEqual(taro("--native", "-e", "(* 6 7)").stdout, "42\n")
