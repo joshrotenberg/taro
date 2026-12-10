@@ -531,6 +531,25 @@ class CodegenTests(unittest.TestCase):
         named.write_text("(print :file)\n")
         self.assertEqual(taro("./test", cwd=self.directory).stdout, "file\n")
 
+    def test_lune_libraries(self):
+        def taro(*args, **kwargs):
+            return run("lune", "run", "cli.luau", *args, check=False, **kwargs)
+
+        main = self.directory / "main.taro"
+        main.write_text('(print (fs.isFile "cli.luau") (serde.encode :json [1]))\n')
+        self.assertEqual(taro(main).stdout, "true [1]\n")
+        self.assertIn('--!strict\nlocal fs = require("@lune/fs")\nlocal serde = require("@lune/serde")\n',
+                      taro("-c", main).stdout)
+        self.assertEqual(taro("check", main).returncode, 0)
+        main.write_text('(local fs {:x 1})\n(print fs.x)\n')
+        self.assertNotIn("require", taro("-c", main).stdout)
+        main.write_text('(print (fs.isFil "x"))\n')
+        result = taro("check", main)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{main.as_posix()}:1:8: TypeError", result.stderr)
+        self.assertEqual(taro("-e", "(fs.isFile :cli.luau)").stdout, "true\n")
+        self.assertIn("taro> true\n", taro("repl", input="(fs.isFile :cli.luau)\n").stdout)
+
     def test_repl(self):
         session = (
             "(var n 0)\n"

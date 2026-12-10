@@ -985,4 +985,17 @@ do
 	expect(6, '"wrong"', 6, 10)
 	assert(taro.locate(map, 1, 1) == nil, "the header has no source position")
 end
+-- The requires option: a module that uses a listed name without binding it requires it.
+do
+	local options = { requires = { fs = "@lune/fs", net = "@lune/net", stdio = "@lune/stdio" } }
+	local code = taro.compile("(print (fs.isFile :x) (net.request :u) (: stdio :write :s))", "case.taro", options)
+	assert(code:find('^%-%-!strict\nlocal fs = require%("@lune/fs"%)\nlocal net = require%("@lune/net"%)\n'
+		.. 'local stdio = require%("@lune/stdio"%)\n'), code)
+	for _, source in { "(local fs {:x 1}) fs.x", "(fn f [fs] fs.x)", "(print :fs)", "(print 1)" } do
+		code = taro.compile(source, "case.taro", options)
+		assert(not code:find("require", 1, true), code)
+	end
+	assert(not taro.compile("(fs.x)", "case.taro"):find("require", 1, true))
+end
+
 print("Taro tests passed")

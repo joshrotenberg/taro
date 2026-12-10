@@ -31,6 +31,13 @@ A command name wins over a file of the same name: `taro ./test` runs a file name
 From a checkout, `lune run cli.luau` takes the same arguments.
 ]]
 
+-- Lune's libraries, usable in every module without a require: the compiler adds
+-- `local fs = require("@lune/fs")` to a module that uses fs without binding it.
+local luneLibraries: {[string]: string} = {}
+for _, name in { "fs", "process", "net", "serde", "stdio", "regex", "datetime" } do
+	luneLibraries[name] = "@lune/" .. name
+end
+
 local function exitWith(message: string, code: number): never
 	stdio.ewrite(message .. "\n")
 	return process.exit(code)
@@ -235,7 +242,7 @@ local function compile(path: string): (string, any)
 	if not readable then
 		error(path .. ": " .. tostring(source):split("\n")[1], 0)
 	end
-	return taro.compileWithMap(source, path, { native = native, readModule = readModule })
+	return taro.compileWithMap(source, path, { native = native, readModule = readModule, requires = luneLibraries })
 end
 
 local function attempt<T...>(f: () -> T..., cleanup: (() -> ())?): T...
@@ -346,7 +353,7 @@ if command == "repl" then
 			continue
 		end
 		local compiled, code, map = pcall(taro.compileWithMap, buffer, "repl",
-			{ native = native, readModule = readModule, repl = state })
+			{ native = native, readModule = readModule, repl = state, requires = luneLibraries })
 		if not compiled and incomplete(tostring(code)) then
 			continue
 		end
@@ -414,7 +421,7 @@ if command == "eval" or command == "stdin" then
 	local name = if command == "eval" then "-e" else "stdin"
 	local source = if command == "stdin" or given == "-" then stdio.readToEnd() else given :: string
 	local code, map = attempt(function()
-		return taro.compileWithMap(source, name, { native = native, readModule = readModule })
+		return taro.compileWithMap(source, name, { native = native, readModule = readModule, requires = luneLibraries })
 	end)
 	maps[name] = map
 	local chunk = luau.load(code, { debugName = name, environment = { require = requireFrom(name) } })

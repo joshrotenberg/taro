@@ -16,6 +16,9 @@ export type Options = {
 	native: boolean?,
 	readModule: ((path: string, from: string) -> (string, string))?,
 	repl: Repl?,
+	-- Modules a free name stands for, such as fs = "@lune/fs": a module that uses the name
+	-- without binding it starts with `local fs = require("@lune/fs")`.
+	requires: {[string]: string}?,
 }
 -- Where a statement's value goes: false discards it, true returns it, and a string names the
 -- local to assign it to, for a statement form hoisted out of an expression.
@@ -236,6 +239,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		state.importing[path] = true
 	end
 	local repl = options and options.repl
+	local requires: {[string]: string} = options and options.requires or {}
+	-- The names of `requires` that the module uses without binding them.
+	local required: {[string]: boolean} = {}
 	-- Macros visible in this file: defined here or imported.
 	local macros: {[string]: Macro} = if repl then repl.macros else {}
 	-- The file's top-level scope.
@@ -384,6 +390,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 		if env[first] then
 			env[first].used = true
+		end
+		if not env[first] and requires[first] then
+			required[first] = true
 		end
 		local result = if env[first] then env[first].target else first
 		while rest ~= "" do
@@ -3000,6 +3009,14 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				repl.bindings[name] = binding
 			end
 		end
+	end
+	local names: {string} = {}
+	for name in required do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	for _, name in names do
+		header ..= "local " .. name .. " = require(" .. quote(requires[name]) .. ")\n"
 	end
 	return header .. opening(code) .. "\n"
 end
