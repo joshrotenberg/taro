@@ -477,7 +477,8 @@ end)
 -- The deepest directory holding every module and the checked directory, found from
 -- absolute paths so that relative paths climbing above the working directory work.
 local function absolute(path: string): string
-	return if path:sub(1, 1) == "/" then normalize(path) else normalize(join(trim(process.cwd), path))
+	local rooted = path:sub(1, 1) == "/" or path:match("^%a:/") ~= nil -- a Windows drive, as in C:/
+	return if rooted then normalize(path) else normalize(join(trim(process.cwd), path))
 end
 local common: {string}? = nil
 local function include(directory: string)
@@ -537,7 +538,8 @@ for _, module in modules do
 end
 if usesLune then
 	attempt(function()
-		local home = trim(process.env.HOME or process.env.USERPROFILE or "")
+		-- `lune setup` writes to the user's profile directory on Windows.
+		local home = trim((if process.os == "windows" then process.env.USERPROFILE else process.env.HOME) or "")
 		local version = _VERSION:match("^Lune (%d+%.%d+%.%d+)") or "?"
 		local types = home .. "/.lune/.typedefs/" .. version
 		if not fs.isDir(types) then
