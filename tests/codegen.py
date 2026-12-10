@@ -755,6 +755,7 @@ class CodegenTests(unittest.TestCase):
         self.assertIn("taro> 3\n", run(binary, "repl", input="(+ 1 2)\n").stdout)
         self.assertEqual(run(binary, "-e", "(local t (require :@taro/test)) (t.view [1])").stdout, '"[1]"\n')
         self.assertEqual(run(binary, "-e", "((. (require :@taro/core) :inc) 1)").stdout, "2\n")
+        self.assertIn('"lune ', run(binary, "-e", "((. (require :@taro/script) :sh) :lune :--version)").stdout)
         spec = self.directory / "spec_test.taro"
         spec.write_text("(import-macros :@taro/test)\n(deftest sums (assert-eq 2 (+ 1 1)))\n")
         self.assertEqual(run(binary, "test", spec).stdout, "1 test, 1 passed, 0 failed\n")

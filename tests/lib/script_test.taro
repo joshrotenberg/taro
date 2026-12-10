@@ -1,0 +1,36 @@
+; Tests of lib/script.taro and of Lune's libraries without a require, run by
+; `taro test tests/lib` from the repository root. The commands run `lune`, which every
+; platform that runs the tests has.
+(import-macros :@taro/test)
+(local {: sh : sh!} (require :@taro/script))
+
+(fn fails-with [text: string f: (-> [...any] any) ...: any]
+  (local (ok err) (pcall f ...))
+  (assert-not ok)
+  (assert-is (string.find (tostring err) text 1 true) (tostring err)))
+
+(deftest lune-libraries
+  (assert-is (fs.isFile "lib/script.taro"))
+  (assert-eq "table" (type process.args))
+  (assert-eq "{\"a\":1}" (serde.encode "json" {:a 1})))
+
+(deftest sh-output
+  (assert-is (string.match (sh "lune" "--version") "^lune %d"))
+  (assert-eq "from stdin" (sh "lune" "run" "-" {:stdin "print('from stdin')"}))
+  (assert-eq "a\n\nb" (sh "lune" "run" "-" {:stdin "print('a\\n\\nb')"}))
+  (assert-eq "set" (sh "lune" "run" "-" {:env {:TARO_TEST "set"}
+                                         :stdin "print(require('@lune/process').env.TARO_TEST)"}))
+  (assert-eq "true" (sh "lune" "run" "-" {:cwd "lib"
+                                          :stdin "print(require('@lune/fs').isFile('script.taro'))"})))
+
+(deftest sh-failures
+  (fails-with "lune run - exited with code 1: " sh "lune" "run" "-" {:stdin "error('boom')"})
+  (fails-with "boom" sh "lune" "run" "-" {:stdin "error('boom')"})
+  (fails-with "sh: cannot run no-such-program-taro: " sh "no-such-program-taro")
+  (fails-with "sh expects a program to run" sh)
+  (fails-with "got a number" sh "lune" 1)
+  (fails-with "sh! expects a program to run" sh!)
+  (fails-with "exited with code 1" sh! "lune" "run" "-" {:stdin "require('@lune/process').exit(1)"}))
+
+(deftest sh!-result
+  (assert-eq nil (sh! "lune" "run" "-" {:stdin ""})))

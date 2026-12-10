@@ -131,6 +131,24 @@ The assertions are also functions of the module, for use without macros. Each ra
 
 This fails with `pair: expected [1 2], got [1 3]`.
 
+### Scripts
+
+`@taro/script` runs other programs:
+
+```clojure
+(local {: sh : sh!} (require :@taro/script))
+(local branch (sh "git" "branch" "--show-current"))
+(sh! "git" "push" "origin" branch)
+(print (sh "sort" {:stdin "b\na\n"}))
+```
+
+| Function | Effect |
+| --- | --- |
+| `(sh program arg ... options)` | Run `program` with the arguments and give its output, without a final line break. If it exits with a code other than 0, raise an error such as `git push exited with code 1: ...`, holding the program's error output |
+| `(sh! program arg ... options)` | Run `program` as `sh` does, with its output and error output going straight to the terminal; give `nil` |
+
+The arguments are passed as they are, with no shell; run `(sh "sh" "-c" "...")` for one. The optional table at the end sets `:cwd`, the directory to run in, `:env`, a table of environment variables to add, and `:stdin`, text for the program's standard input. A program that cannot start raises an error such as `sh: cannot run gti: No such file or directory`.
+
 ### Core
 
 `@taro/core` holds the functions most programs need for arrays, tables, strings and sets. It is written in Taro, versioned with the compiler, and typed with generics, so `taro check` checks the calls. Every function is eager, a function that gives a table gives a new one, and none changes its arguments. Collection functions take the function first and the array last, as in Clojure. A set is a table whose keys are its members, each mapped to `true`.
