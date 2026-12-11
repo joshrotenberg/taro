@@ -1,0 +1,59 @@
+; Helpers for scripts. Require them with (local {: sh : sh!} (require :@taro/script)).
+
+(local process (require :@lune/process))
+
+; What sh and sh! take after the program's arguments: the directory to run in, environment
+; variables to add, and text for the program's standard input (not on Windows).
+(export-type Options {:cwd (| string nil) :env (| {[string] string} nil) :stdin (| string nil)})
+
+; A command line as text, quoting the words that are empty or hold spaces.
+(fn shown [program: string args: [string]] -> string
+  (local words: [string] [program])
+  (each [_ arg (ipairs args)]
+    (table.insert words (if (or (= arg "") (string.find arg "%s")) (string.format "%q" arg) arg)))
+  (table.concat words " "))
+
+(fn run [name: string forward: boolean ...: any] -> string
+  (local given (table.pack ...))
+  (local args: [string] [])
+  (var options: Options {})
+  (for [i 1 given.n]
+    (local arg (. given i))
+    (if (and (= i given.n) (> i 1) (= (type arg) "table"))
+        (set options (:: arg Options))
+        (= (type arg) "string")
+        (table.insert args arg)
+        (error (.. name " expects strings, then an optional table of options; got a " (type arg)) 3)))
+  (local program (table.remove args 1))
+  (when (= nil program)
+    (error (.. name " expects a program to run") 3))
+  ; Lune 0.10's process.exec gives a program no input from :stdin on Windows.
+  (when (and options.stdin (= process.os "windows"))
+    (error (.. name ": :stdin is not supported on Windows") 3))
+  (local stream (if forward "forward" "default"))
+  (local exec-options: process.ExecOptions
+    {:cwd options.cwd :env options.env :stdio {:stdin options.stdin :stdout stream :stderr stream}})
+  (local (started result) (pcall process.exec program args exec-options))
+  (when (not started)
+    (local reason (or (string.match (tostring result) "([^\n]-) %(os error %d+%)") (tostring result)))
+    (error (.. name ": cannot run " program ": " reason) 3))
+  (when (not result.ok)
+    (local detail (or (string.match result.stderr "^%s*(.-)%s*$") ""))
+    (error (.. (shown program args) " exited with code " result.code
+               (if (= detail "") "" (.. ": " detail)))
+           3))
+  (or (string.match result.stdout "^(.-)\r?\n$") result.stdout))
+
+(fn sh [...: any] -> string
+  "Runs a program with its arguments and gives its output, without a final line break. Raises
+an error that holds the exit code and the program's error output if it fails. A table after
+the arguments sets :cwd, :env and :stdin."
+  (run "sh" false ...))
+
+(fn sh! [...: any]
+  "Runs a program as sh does, with its output and error output going straight to the
+terminal. Raises an error that holds the exit code if it fails."
+  (run "sh!" true ...)
+  nil)
+
+{: sh : sh!}

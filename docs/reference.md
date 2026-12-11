@@ -50,6 +50,14 @@ After `chmod +x hello`, `./hello a b` prints `hello a b`. Script arguments arriv
 
 Running a file loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1.
 
+Lune's libraries `fs`, `process`, `net`, `serde`, `stdio`, `regex` and `datetime` need no `require`. A module that uses one of these names without binding it starts with the require, such as `local fs = require("@lune/fs")`, in every command, so `check` types the calls and `build` output runs in Lune. A local or parameter of the same name takes precedence:
+
+```clojure
+(each [_ name (ipairs (fs.readDir "."))]
+  (print name))
+(print (serde.encode :json {:args process.args}))
+```
+
 `-e` runs as `run` does, with relative requires resolved from the current directory. Errors read `-e:line:column`; nothing is printed when the code returns no values or only `nil`.
 
 `repl` reads forms from standard input and prints each entry's values, with strings quoted. An entry can span lines: input that ends inside a form or string waits for more. Top-level `local`, `var`, `fn` and macro definitions persist between entries; a function from an earlier entry sees later `set`s of a `var`. Ctrl-D ends the session. The compiler option `repl` provides this to other hosts: pass the same `{ bindings = {}, macros = {} }` table for each entry, and run each compiled entry with a global `__taro_repl` table, which holds the top-level names.
@@ -122,6 +130,24 @@ The assertions are also functions of the module, for use without macros. Each ra
 ```
 
 This fails with `pair: expected [1 2], got [1 3]`.
+
+### Scripts
+
+`@taro/script` runs other programs:
+
+```clojure
+(local {: sh : sh!} (require :@taro/script))
+(local branch (sh "git" "branch" "--show-current"))
+(sh! "git" "push" "origin" branch)
+(print (sh "sort" {:stdin "b\na\n"}))
+```
+
+| Function | Effect |
+| --- | --- |
+| `(sh program arg ... options)` | Run `program` with the arguments and give its output, without a final line break. If it exits with a code other than 0, raise an error such as `git push exited with code 1: ...`, holding the program's error output |
+| `(sh! program arg ... options)` | Run `program` as `sh` does, with its output and error output going straight to the terminal; give `nil` |
+
+The arguments are passed as they are, with no shell; run `(sh "sh" "-c" "...")` for one. The optional table at the end sets `:cwd`, the directory to run in, `:env`, a table of environment variables to add, and `:stdin`, text for the program's standard input. Lune 0.10 cannot pass that text to a program on Windows, so there `:stdin` raises an error instead of running the program with no input. A program that cannot start raises an error such as `sh: cannot run gti: No such file or directory`.
 
 ### Core
 
