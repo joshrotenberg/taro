@@ -28,6 +28,9 @@ Usage:
   taro fmt -                                    Format standard input to standard output
   taro test [--native] [--match <text>] [paths...]
                                                 Run the tests in *_test.taro files under paths
+  taro tasks                                    List the tasks of tasks.taro, found in the current
+                                                directory or a parent
+  taro task [--native] <name> [args...]         Run a task after its dependencies, each once
   taro --version                                Print the version
 
 A command name wins over a file of the same name: `taro ./test` runs a file named test.
@@ -40,6 +43,12 @@ local luneLibraries: {[string]: string} = {}
 for _, name in { "fs", "process", "net", "serde", "stdio", "regex", "datetime" } do
 	luneLibraries[name] = "@lune/" .. name
 end
+-- A file named tasks.taro also has the task macro, and these names, without an import.
+local taskRequires: {[string]: taro.Required} = table.clone(luneLibraries) :: any
+for _, name in { "sh", "sh!", "parse-args" } do
+	taskRequires[name] = { module = "@taro/script", field = name }
+end
+taskRequires["task-root"] = { module = "@taro/task", field = "task-root" }
 
 local function exitWith(message: string, code: number): never
 	stdio.ewrite(message .. "\n")
@@ -50,7 +59,7 @@ end
 local args = table.clone(process.args)
 -- Without a command, a file runs, -c compiles it, -e runs code, and no file starts the REPL.
 local command = "default"
-local commands = { build = true, check = true, run = true, repl = true, fmt = true, test = true }
+local commands = { build = true, check = true, run = true, repl = true, fmt = true, test = true, task = true, tasks = true }
 if commands[args[1]] then
 	command = table.remove(args, 1) :: string
 end
@@ -68,7 +77,7 @@ local writeLines = false
 local i = 1
 while i <= #args do
 	local arg = args[i]
-	if (command == "run" or command == "default") and given then
+	if (command == "run" or command == "default" or command == "task") and given then
 		programArgs = table.move(args, i, #args, 1, {})
 		break
 	elseif arg == "--help" or arg == "-h" then
@@ -103,7 +112,7 @@ while i <= #args do
 	elseif arg == "-o" and (command == "build" or command == "print") and args[i + 1] and not output then
 		output = args[i + 1]
 		i += 1
-	elseif arg:sub(1, 1) == "-" or given or command == "repl" then
+	elseif arg:sub(1, 1) == "-" or given or command == "repl" or command == "tasks" then
 		exitWith(usage, 2)
 	else
 		given = arg
@@ -118,7 +127,7 @@ if (readLines and ((command ~= "eval" and command ~= "run") or given == "-"))
 	or (writeLines and command ~= "eval" and command ~= "run" and command ~= "stdin") then
 	exitWith(usage, 2)
 end
-if (command ~= "repl" and command ~= "test" and not given) or (command == "build" and not output) then
+if (command ~= "repl" and command ~= "test" and command ~= "tasks" and not given) or (command == "build" and not output) then
 	exitWith(usage, 2)
 end
 
@@ -257,7 +266,13 @@ local function compile(path: string): (string, any)
 	if not readable then
 		error(path .. ": " .. tostring(source):split("\n")[1], 0)
 	end
-	return taro.compileWithMap(source, path, { native = native, readModule = readModule, requires = luneLibraries })
+	local tasks = path:match("[^/]+$") == "tasks.taro"
+	return taro.compileWithMap(source, path, {
+		native = native,
+		readModule = readModule,
+		requires = if tasks then taskRequires else luneLibraries,
+		macros = if tasks then { "@taro/task" } else nil,
+	})
 end
 
 local function attempt<T...>(f: () -> T..., cleanup: (() -> ())?): T...
@@ -537,6 +552,49 @@ if command == "test" then
 	end
 	stdio.write(summary .. "\n")
 	process.exit(if failed > 0 or broken > 0 or ran == 0 then 1 else 0)
+end
+
+if command == "task" or command == "tasks" then
+	-- tasks.taro in the working directory or the closest parent that has one, named relative
+	-- to the working directory, and the absolute directory that holds it.
+	local directory = trim(process.cwd)
+	local file = "tasks.taro"
+	while not fs.isFile(file) do
+		local up = parent(directory)
+		if up == "" then
+			up = "/"
+		end
+		if up == directory or up == "." then
+			exitWith("no tasks.taro in this directory or its parents", 1)
+		end
+		directory = up
+		file = "../" .. file
+	end
+	local library = requireFrom("tasks")("@taro/task")
+	library["set-root"](directory)
+	local chunk = attempt(function()
+		return loadFile(file)
+	end)
+	local loaded, problem = pcall(chunk)
+	if not loaded then
+		exitWith(locateError(tostring(problem), maps), 1)
+	end
+	if command == "tasks" then
+		local width = 0
+		for _, entry in library.tasks do
+			width = math.max(width, #entry.name)
+		end
+		for _, entry in library.tasks do
+			local line = if entry.doc == "" then entry.name else entry.name .. string.rep(" ", width - #entry.name + 2) .. entry.doc
+			stdio.write(line .. "\n")
+		end
+		process.exit(0)
+	end
+	local ran, failure = pcall(library.run, given, table.unpack(programArgs))
+	if not ran then
+		exitWith(locateError(tostring(failure), maps), 1)
+	end
+	process.exit(0)
 end
 
 local input = trim(given :: string)

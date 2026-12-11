@@ -1,5 +1,6 @@
 -- Checks the examples in the documentation against the compiler:
---   * every ```taro or ```clojure block compiles;
+--   * every ```taro or ```clojure block compiles, one that starts `; tasks.taro` with the
+--     names that a tasks.taro file has;
 --   * a ```luau block that follows one, with only prose between, appears in its output;
 --   * in a table whose header reads "Taro ... | ... Luau", each row's Taro compiles, as a
 --     program or as a type, and its output contains the row's Luau. In expected Luau,
@@ -22,8 +23,21 @@ local function readModule(required: string): (string, string)
 	return fs.readFile("lib/" .. name .. ".taro"), required
 end
 
+-- A block whose first line is `; tasks.taro` compiles as cli.luau compiles a tasks.taro file.
+local taskRequires: {[string]: taro.Required} = {
+	["task-root"] = { module = "@taro/task", field = "task-root" },
+}
+for _, name in { "sh", "sh!", "parse-args" } do
+	taskRequires[name] = { module = "@taro/script", field = name }
+end
+
 local function compile(source: string): (boolean, string)
-	local ok, result = pcall(taro.compile, source, "doc.taro", { readModule = readModule })
+	local tasks = source:match("^; tasks%.taro\n") ~= nil
+	local ok, result = pcall(taro.compile, source, "doc.taro", {
+		readModule = readModule,
+		requires = if tasks then taskRequires else nil,
+		macros = if tasks then { "@taro/task" } else nil,
+	})
 	return ok, tostring(result)
 end
 

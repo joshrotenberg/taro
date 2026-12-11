@@ -1,0 +1,88 @@
+; Tasks, run by `taro task <name>` and listed by `taro tasks`. They are defined in a file named
+; tasks.taro, where task, task-root, and sh, sh! and parse-args from @taro/script, need no
+; import. Elsewhere, import the macro with (import-macros :@taro/task).
+
+(macro task [name ...]
+  (assert-compile (or (sym? name) (= (. name :kind) "string")) "task expects a name, such as :build" name)
+  (local forms [...])
+  (var at 1)
+  (var options `{})
+  (var doc "")
+  (when (map? (. forms at))
+    (set options (. forms at))
+    (set at (+ at 1)))
+  (when (and (. forms at) (= (. forms at :kind) "string"))
+    (set doc (. forms at :value))
+    (set at (+ at 1)))
+  (local body [])
+  (for [i at (# forms)]
+    (table.insert body (. forms i)))
+  (local id (string.gsub (. name :value) "^:" ""))
+  `((. (require :@taro/task) :register) ,id ,doc ,options (fn [...: string] ,@body)))
+
+; What a task takes after its name: the tasks to run before it. A Task is a defined task.
+(export-type Options {:depends (| [string] nil)})
+
+(export-type Task {:name string :doc string :depends [string] :run (-> [...string] any)})
+
+; Tasks in the order tasks.taro defines them, and by name.
+(local tasks: [Task] [])
+(local by-name: {[string] Task} {})
+
+; The directory that holds tasks.taro, set by `taro task` before it loads the file.
+(local state: {:root string} {:root "."})
+
+(fn register [name: string doc: string options: Options run: (-> [...string] any)]
+  "Adds a task. The task macro calls this; a second task of the same name is an error."
+  (when (. by-name name)
+    (error (.. "task " name " is defined twice") 2))
+  (local entry: Task {:name name :doc doc :depends (or options.depends []) :run run})
+  (table.insert tasks entry)
+  (tset by-name name entry))
+
+(fn task-root [] -> string
+  "The directory that holds tasks.taro. Tasks run in the directory taro was started in; pass
+{:cwd (task-root)} to sh or sh!, or join paths to it, to work from the project's root."
+  state.root)
+
+(fn set-root [directory: string]
+  "Sets what task-root gives. For `taro task`."
+  (set state.root directory))
+
+(fn plan [name: string] -> [Task]
+  "The tasks to run for a task, in order: its dependencies, each once, then the task itself.
+Raises an error for an unknown task or a dependency cycle, before anything runs."
+  (local order: [Task] [])
+  (local done: {[string] boolean} {})
+  (local path: [string] [])
+  (fn visit [current: string from: (| string nil)]
+    (local entry (. by-name current))
+    (when (= nil entry)
+      (error (if from
+                 (.. "task " from " depends on " current ", which is not defined")
+                 (.. "no task named " current))
+             0))
+    (each [i seen (ipairs path)]
+      (when (= seen current)
+        (table.insert path current)
+        (error (.. "task cycle: " (table.concat path " -> " i)) 0)))
+    (when (not (. done current))
+      (table.insert path current)
+      (each [_ dependency (ipairs entry.depends)]
+        (visit dependency current))
+      (table.remove path)
+      (tset done current true)
+      (table.insert order entry))
+    nil)
+  (visit name nil)
+  order)
+
+(fn run [name: string ...: string]
+  "Runs a task after its dependencies, each once, passing the arguments to the task alone."
+  (local order (plan name))
+  (each [i entry (ipairs order)]
+    (if (= i (# order))
+        (entry.run ...)
+        (entry.run))))
+
+{: register : task-root : set-root : plan : run : tasks}

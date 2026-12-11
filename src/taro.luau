@@ -17,9 +17,15 @@ export type Options = {
 	readModule: ((path: string, from: string) -> (string, string))?,
 	repl: Repl?,
 	-- Modules a free name stands for, such as fs = "@lune/fs": a module that uses the name
-	-- without binding it starts with `local fs = require("@lune/fs")`.
-	requires: {[string]: string}?,
+	-- without binding it starts with `local fs = require("@lune/fs")`. A table names a field
+	-- of a module: ["sh!"] = {module = "@taro/script", field = "sh!"} gives
+	-- `local sh_bang = require("@taro/script")["sh!"]`.
+	requires: {[string]: Required}?,
+	-- Macro modules the file imports before its first form, as (import-macros :path) does.
+	-- Modules the file reaches through import-macros do not import them.
+	macros: {string}?,
 }
+export type Required = string | { module: string, field: string }
 -- Where a statement's value goes: false discards it, true returns it, and a string names the
 -- local to assign it to, for a statement form hoisted out of an expression.
 type Tail = boolean | string
@@ -239,7 +245,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		state.importing[path] = true
 	end
 	local repl = options and options.repl
-	local requires: {[string]: string} = options and options.requires or {}
+	local requires: {[string]: Required} = options and options.requires or {}
 	-- The names of `requires` that the module uses without binding them.
 	local required: {[string]: boolean} = {}
 	-- Macros visible in this file: defined here or imported.
@@ -268,6 +274,18 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 
 	local function mark(node: Node): string
 		return "\1" .. node.line .. ":" .. node.column .. "\2"
+	end
+
+	-- The local a free name of `requires` is bound to in the module's header.
+	local function requiredName(name: string): string
+		if readable[name] then
+			return readable[name]
+		elseif isIdentifier(name) and name:sub(1, 7) ~= "__taro_" then
+			return name
+		end
+		return "__taro_" .. name:gsub(".", function(ch)
+			return ("%02x"):format(string.byte(ch))
+		end)
 	end
 
 	local function rename(node: Node, value: string): Node
@@ -385,16 +403,17 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return fail(node, "method reference " .. name .. " must be called")
 		end
 		local first, rest = name:match("^([^.]+)(.*)$")
-		if not first or not rest or not (env[first] or (isIdentifier(first) and first:sub(1, 7) ~= "__taro_")) then
+		local free = first ~= nil and not env[first] and requires[first] ~= nil
+		if not first or not rest or not (env[first] or free or (isIdentifier(first) and first:sub(1, 7) ~= "__taro_")) then
 			return fail(node, "invalid or unbound symbol " .. name)
 		end
 		if env[first] then
 			env[first].used = true
 		end
-		if not env[first] and requires[first] then
+		if free then
 			required[first] = true
 		end
-		local result = if env[first] then env[first].target else first
+		local result = if env[first] then env[first].target elseif free then requiredName(first) else first
 		while rest ~= "" do
 			local field, tail = rest:match("^%.([A-Za-z_][A-Za-z_0-9%-?!]*)(.*)$")
 			if not field or not tail then
@@ -2948,6 +2967,14 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	-- Define and import macros in order, expanding each other top-level form with the macros
 	-- defined before it. A file that ends with a definition returns nil.
 	local expanded: {Node} = {}
+	if not session then
+		for _, module in options and options.macros or {} do
+			local target: Node = { kind = "string", value = module, items = {}, line = 1, column = 1 }
+			for name, macro in macroModule(target) do
+				importMacro(name, macro, target)
+			end
+		end
+	end
 	for i = start, #forms do
 		local node = expandHead(forms[i], 0)
 		if isForm(node, "macro") then
@@ -3016,9 +3043,14 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 	table.sort(names)
 	for _, name in names do
-		header ..= "local " .. name .. " = require(" .. quote(requires[name]) .. ")\n"
+		local origin = requires[name]
+		local expression = if type(origin) == "string"
+			then "require(" .. quote(origin) .. ")"
+			else "require(" .. quote(origin.module) .. ")[" .. quote(origin.field) .. "]"
+		header ..= "local " .. requiredName(name) .. " = " .. expression .. "\n"
 	end
-	return header .. opening(code) .. "\n"
+	-- After a require line, a statement that starts with ( keeps its ; so that it is not read as a call.
+	return header .. (if #names > 0 then code else opening(code)) .. "\n"
 end
 
 -- Compile Taro source to a Luau module and a map from generated positions to source positions.

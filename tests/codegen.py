@@ -740,6 +740,54 @@ class CodegenTests(unittest.TestCase):
             "1 test, 1 passed, 0 failed, 1 file did not load",
         ])
 
+    def test_task_command(self):
+        def taro(*args, cwd=None):
+            return subprocess.run(["lune", "run", str(ROOT / "cli.luau"), *args],
+                                  cwd=cwd or self.directory, text=True, capture_output=True)
+
+        self.assertEqual((taro("tasks").returncode, taro("tasks").stderr),
+                         (1, "no tasks.taro in this directory or its parents\n"))
+        (self.directory / "tasks.taro").write_text(
+            '(task :clean "Remove build output"\n'
+            '  (print "clean"))\n'
+            '\n'
+            '(task :build {:depends [:clean]} "Build, passing on arguments"\n'
+            '  (print "build" ...))\n'
+            '\n'
+            '(task :tools\n'
+            '  (local {: opts} (parse-args [...] {:flags [:quiet]}))\n'
+            '  (when (not opts.quiet)\n'
+            '    (print (string.match (sh "lune" "--version") "^lune")))\n'
+            '  (sh! "lune" "--version")\n'
+            '  (print (fs.isFile (.. (task-root) "/tasks.taro"))))\n'
+            '\n'
+            '(task :loop {:depends [:loop]} nil)\n'
+            '(task :fail (error "broke"))\n')
+        nested = self.directory / "a" / "b"
+        nested.mkdir(parents=True)
+        for cwd in [self.directory, nested]:
+            with self.subTest(cwd=cwd):
+                self.assertEqual(taro("tasks", cwd=cwd).stdout,
+                                 "clean  Remove build output\nbuild  Build, passing on arguments\ntools\nloop\nfail\n")
+                self.assertEqual(taro("task", "build", "-x", "y", cwd=cwd).stdout, "clean\nbuild -x y\n")
+        result = taro("task", "tools", cwd=nested)
+        self.assertEqual(result.stdout.replace("\r\n", "\n").splitlines()[0::2], ["lune", "true"])
+        self.assertEqual(taro("task", "tools", "--quiet").returncode, 0)
+        for args, code, error in [
+            (("task", "nope"), 1, "no task named nope\n"),
+            (("task", "loop"), 1, "task cycle: loop -> loop\n"),
+            (("task", "fail"), 1, "tasks.taro:15:13: broke\n"),
+            (("task",), 2, None),
+            (("tasks", "x"), 2, None),
+        ]:
+            with self.subTest(args=args):
+                result = taro(*args)
+                self.assertEqual(result.returncode, code)
+                if error:
+                    self.assertEqual(result.stderr, error)
+        self.assertEqual(taro("check", "tasks.taro").returncode, 0)
+        self.assertEqual(taro("fmt", "--check", "tasks.taro").returncode, 0)
+
     def test_eval(self):
         def taro(*args):
             return run("lune", "run", "cli.luau", *args, check=False)
@@ -774,6 +822,8 @@ class CodegenTests(unittest.TestCase):
         spec = self.directory / "spec_test.taro"
         spec.write_text("(import-macros :@taro/test)\n(deftest sums (assert-eq 2 (+ 1 1)))\n")
         self.assertEqual(run(binary, "test", spec).stdout, "1 test, 1 passed, 0 failed\n")
+        (self.directory / "tasks.taro").write_text('(task :hi "Greets" (print "hi" ...))\n')
+        self.assertEqual(run(binary, "task", "hi", "you", cwd=self.directory).stdout, "hi you\n")
         run(binary, "check", "examples/inventory")
 
     def test_type_errors(self):
