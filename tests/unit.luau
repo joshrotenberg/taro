@@ -996,6 +996,25 @@ do
 		assert(not code:find("require", 1, true), code)
 	end
 	assert(not taro.compile("(fs.x)", "case.taro"):find("require", 1, true))
+	-- A table names a field of a module, and the name need not be a Luau identifier.
+	options = { requires = { fs = "@lune/fs", ["sh!"] = { module = "@taro/script", field = "sh!" } } }
+	code = taro.compile('(sh! "ls")', "case.taro", options)
+	assert(code:find('\nlocal sh_bang = require%("@taro/script"%)%["sh!"%]\nreturn sh_bang%("ls"%)'), code)
+	-- After a require line, a statement that starts with ( keeps the ; that separates it.
+	code = taro.compile("((fn [] (fs.x)))\n(print 1)", "case.taro", options)
+	assert(code:find('local fs = require%("@lune/fs"%)\n;%(function'), code)
+end
+-- The macros option imports a macro module before the file's first form, but not into the
+-- modules the file imports macros from: ./m importing itself would be a cycle.
+do
+	local modules = { ["./m"] = "(macro twice [x] `(do ,x ,x))" }
+	local options = {
+		readModule = function(path: string, _from: string): (string, string)
+			return modules[path] or error("no module " .. path, 0), path
+		end,
+		macros = { "./m" },
+	}
+	assert(taro.compile("(twice (print 1))", "case.taro", options):find("print%(1%)\nreturn print%(1%)"))
 end
 
 print("Taro tests passed")

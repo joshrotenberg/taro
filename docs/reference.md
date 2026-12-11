@@ -15,6 +15,14 @@ local line, column = taro.locate(map, generatedLine, generatedColumn)
 
 Taro reports syntax and form errors as `file:line:column: message`, with byte columns.
 
+| Option | Effect |
+| --- | --- |
+| `native` | Start the module with `--!native` |
+| `readModule` | `function(path, from)` giving the source and file name of an `import-macros` module |
+| `repl` | State shared by REPL entries; see [Command line](#command-line) |
+| `requires` | Names a module may use without binding them, such as `{ fs = "@lune/fs" }`: a module that uses `fs` starts with `local fs = require("@lune/fs")`. A table such as `{ module = "@taro/script", field = "sh!" }` binds one field of a module |
+| `macros` | Macro modules imported before the file's first form, such as `{ "@taro/task" }`; not passed on to the modules the file imports macros from |
+
 ## Command line
 
 The `taro` executable from a release and `lune run cli.luau` from a checkout take the same arguments.
@@ -37,6 +45,8 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro fmt --check path` | List the files that formatting would change, with exit code 1 if there are any |
 | `taro fmt -` | Format standard input to standard output |
 | `taro test paths...` | Run the tests in each `*_test.taro` and `*-test.taro` file under `paths`, by default `.`. See [Tests](#tests) |
+| `taro tasks` | List the tasks in `tasks.taro`, found in the current directory or the closest parent that has one. See [Tasks](#tasks) |
+| `taro task name args...` | Run a task after its dependencies, passing `args` to it |
 | `taro --version` | Print the version |
 
 A command name wins over a file of the same name: `taro test` runs the tests, while `taro ./test` runs a file named `test`. The file to run is compiled as Taro whatever its extension, unless it ends in `.luau` or `.lua`. Each command except `fmt` and `--version` takes `--native`, before the file. `test` also takes `--match text`, which runs only the tests whose names contain `text`. Errors and diagnostics go to stderr.
@@ -171,6 +181,48 @@ The arguments are passed as they are, with no shell; run `(sh "sh" "-c" "...")` 
 | `-`, and any argument not starting with `-` | A plain argument, in `args` |
 
 A value that starts with `-` followed by a digit, such as `-5`, is a value, not an option. `:coerce` maps an option to `"number"` to convert its value, raising an error such as `--count expects a number, got many` for a value that is not one. A later option of the same name replaces an earlier one.
+
+### Tasks
+
+`taro task name` runs a task defined in `tasks.taro`, looked for in the current directory and then in each parent, as [Babashka tasks](https://book.babashka.org/#tasks) and [just](https://just.systems) do. The tasks are written in Taro:
+
+```clojure
+; tasks.taro
+(task :clean "Remove build output"
+  (when (fs.isDir "out")
+    (fs.removeDir "out")))
+
+(task :build {:depends [:clean]} "Compile src to out"
+  (sh! "taro" "build" "src" "-o" "out"))
+
+(task :greet "Greet the people named after the task"
+  (local {: opts : args} (parse-args [...] {:flags [:loud]}))
+  (print (if opts.loud "HELLO" "hello") (table.concat args " ")))
+```
+
+```sh
+$ taro tasks
+clean  Remove build output
+build  Compile src to out
+greet  Greet the people named after the task
+$ taro task greet --loud ana bo
+HELLO ana bo
+```
+
+`(task name options doc body ...)` defines a task. `name` is a string such as `:build`. `options`, a table, is optional; its `:depends` lists the tasks to run first. `doc` is an optional string, shown by `taro tasks`. The body runs with the arguments given after the task name as `...`. A file named `tasks.taro` needs no import for `task`, for `task-root`, or for `sh`, `sh!` and `parse-args` from [`@taro/script`](#scripts), in any command, so `taro check tasks.taro` type-checks it. Elsewhere, import the macro with `(import-macros :@taro/task)`.
+
+`taro task` runs the dependencies first, each once, in the order `:depends` lists them, depth first, then the task. Only the task named on the command line receives the arguments. Before anything runs, it reports a dependency cycle, such as `task cycle: a -> b -> a`, an unknown task, or a dependency that is not defined, with exit code 1. An error in a task stops the run with exit code 1, reporting its `.taro` position; `sh!` raises one when a program fails.
+
+Tasks run in the directory `taro` was started in, which may be below the one holding `tasks.taro`. `(task-root)` gives the absolute path of the directory holding `tasks.taro`; pass `{:cwd (task-root)}` to `sh` and `sh!`, or join paths to it, to work from there. Lune cannot change its own working directory, so relative paths in `fs` calls stay relative to where `taro` started.
+
+The functions of `@taro/task` are for `taro task`, and for testing tasks:
+
+| Function | Effect |
+| --- | --- |
+| `(task-root)` | The directory holding `tasks.taro` |
+| `(plan name)` | The tasks `taro task name` would run, in order, raising an error for a cycle or an unknown task |
+| `(run name args ...)` | Run the tasks of `(plan name)`, passing the arguments to the last |
+| `tasks` | The tasks defined so far, in order, each a table with `:name`, `:doc`, `:depends` and `:run` |
 
 ### Core
 

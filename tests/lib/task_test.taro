@@ -1,0 +1,55 @@
+; Tests of lib/task.taro, run by `taro test tests/lib`. The tasks defined here register with
+; the @taro/task library that `taro test` loads, and do nothing until a test runs them.
+(import-macros :@taro/test)
+(import-macros :@taro/task)
+(local library (require :@taro/task))
+(local {: plan : run : tasks} library)
+
+(local ran: [string] [])
+
+(task :base "The bottom of the diamond"
+  (table.insert ran "base"))
+
+(task :left {:depends [:base]}
+  (table.insert ran "left"))
+
+(task :right {:depends [:base]}
+  (table.insert ran "right"))
+
+(task :top {:depends [:left :right]} "Takes arguments"
+  (table.insert ran (table.concat [:top ...] " ")))
+
+(task :loop-a {:depends [:loop-b]} nil)
+(task :loop-b {:depends [:loop-c]} nil)
+(task :loop-c {:depends [:loop-b]} nil)
+(task :broken {:depends [:missing]} nil)
+(task :only-doc "A task with no body")
+
+(fn names [list: [library.Task]] -> [string]
+  (icollect [_ entry (ipairs list)] entry.name))
+
+(fn fails-with [text: string f: (-> [...any] any) ...: any]
+  (local (ok err) (pcall f ...))
+  (assert-not ok)
+  (assert-is (string.find (tostring err) text 1 true) (tostring err)))
+
+(deftest task-definitions
+  (local defined (icollect [_ entry (ipairs tasks)] [entry.name entry.doc entry.depends]))
+  (assert-eq [:base "The bottom of the diamond" []] (. defined 1))
+  (assert-eq [:left "" [:base]] (. defined 2))
+  (assert-eq [:top "Takes arguments" [:left :right]] (. defined 4))
+  (assert-eq [:only-doc "A task with no body" []] (. defined 9)))
+
+(deftest task-plans
+  (assert-eq [:base :left :right :top] (names (plan "top")))
+  (assert-eq [:base] (names (plan "base")))
+  (fails-with "task cycle: loop-b -> loop-c -> loop-b" plan "loop-a")
+  (fails-with "task broken depends on missing, which is not defined" plan "broken")
+  (fails-with "no task named nope" plan "nope"))
+
+(deftest task-runs
+  (run "top" "a" "b")
+  (assert-eq [:base :left :right "top a b"] ran)
+  (testing "a cycle is found before anything runs"
+    (pcall run "loop-a")
+    (assert-eq 4 (# ran))))

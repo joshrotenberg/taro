@@ -1,0 +1,41 @@
+; The repository's development tasks. `taro tasks` lists them and `taro task <name>` runs one,
+; from anywhere in the checkout; without a taro executable, run `lune run cli.luau task <name>`
+; from the root. ./scripts/test.sh runs every check that CI runs.
+
+(local root {:cwd (task-root)})
+
+(task :analyze "Type-check the compiler with luau-analyze"
+  (local files (icollect [_ name (ipairs (fs.readDir (.. (task-root) "/src")))]
+                 (.. "src/" name)))
+  (table.sort files)
+  (local result (process.exec "luau-analyze" files {:cwd (task-root) :stdio "forward"}))
+  (when (not result.ok)
+    (error (.. "luau-analyze exited with code " result.code))))
+
+(task :unit "Run tests/unit.luau"
+  (sh! "luau" "tests/unit.luau" root))
+
+(task :codegen "Run tests/codegen.py"
+  (sh! (or (. process.env "PYTHON") "python3") "tests/codegen.py" root))
+
+(task :lib "Check and test the libraries in lib/"
+  (sh! "lune" "run" "cli.luau" "check" "tests/lib" root)
+  (sh! "lune" "run" "cli.luau" "test" "tests/lib" root))
+
+(task :docs "Compile the examples in the docs"
+  (sh! "lune" "run" "tests/docs.luau" root))
+
+(task :format "Check formatting, and the formatter's cases"
+  (sh! "lune" "run" "tests/format.luau" root))
+
+(task :fmt "Format the .taro files that tests/format.luau checks"
+  (each [_ path (ipairs ["examples" "bench/taro" "lib" "tests/lib" "tasks.taro"])]
+    (sh! "lune" "run" "cli.luau" "fmt" path root)))
+
+(task :check {:depends [:analyze :unit :codegen :lib :docs :format]}
+  "Run the checks above; ./scripts/test.sh also tests commit messages and the editor")
+
+(task :bundle "Build the taro executable for this machine as dist/taro"
+  (sh! "lune" "run" "scripts/bundle.luau" "dist/taro.luau" root)
+  (local exe (if (= process.os "windows") "dist/taro.exe" "dist/taro"))
+  (sh! "lune" "build" "dist/taro.luau" "-o" exe root))

@@ -1,6 +1,7 @@
 -- Checks the formatter:
 --   * each case formats to its expected text;
---   * every .taro file under examples/, bench/, lib/ and tests/lib/ is already formatted,
+--   * every .taro file under examples/, bench/, lib/ and tests/lib/, and tasks.taro, is
+--     already formatted,
 --     and formats back to itself with its indentation removed;
 --   * formatting every Taro block in the docs keeps the forms the reader sees, and a
 --     second pass changes nothing.
@@ -151,6 +152,7 @@ for _, dir in { "bench/taro", "lib", "tests/lib" } do
 		table.insert(programs, path)
 	end
 end
+table.insert(programs, "tasks.taro")
 for _, path in programs do
 	checked += 1
 	local source = fs.readFile(path)
