@@ -14,7 +14,7 @@ Taro is a small [Lisp](https://en.wikipedia.org/wiki/Lisp_(programming_language)
 - Type annotations, generics and type aliases map directly to Luau types.
 - `@native` and `(native)` request Luau native code generation.
 - No runtime library: the generated code depends only on Luau, and on the libraries that ship with Taro, such as `@taro/core`, only where it requires them.
-- Scripting on [Lune](https://github.com/lune-org/lune): `taro script.taro` runs a file, Lune's `fs`, `process` and other libraries need no `require`, and `@taro/script` runs programs with `sh`.
+- Scripting on [Lune](https://github.com/lune-org/lune): `taro script.taro` runs a file, Lune's `fs`, `process` and other libraries need no `require`, `@taro/script` runs programs with `sh` and parses arguments, and `-i`/`-o` turn `taro -e` into a line filter.
 
 > **Status: experimental.** The language is changing, and releases before 1.0 can break code. See the [roadmap](#roadmap) and [releases](https://github.com/joshrotenberg/taro/releases).
 

@@ -526,6 +526,21 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(taro("-e", "-", input="(+ 1 2)").stdout, "3\n")
 
         self.assertIn("taro> 3\n", taro(input="(+ 1 2)\n").stdout)
+
+        # -i binds lines to the lines of standard input; -o prints values and array items one per line.
+        # Bytes, so Windows text mode does not turn the \n into \r\n on the way in.
+        result = subprocess.run(["lune", "run", str(ROOT / "cli.luau"), "-i", "-o", "-e",
+                                 "(icollect [_ l (ipairs lines)] (.. l :!))"],
+                                cwd=ROOT, capture_output=True, input=b"a\r\nb\n")
+        self.assertEqual(result.stdout.replace(b"\r\n", b"\n"), b"a!\nb!\n")
+        self.assertEqual(taro("-i", "-e", "(# lines)", input="").stdout, "0\n")
+        self.assertEqual(taro("-o", "-e", '(values 1 nil "s" [2 3])').stdout, "1\ns\n2\n3\n")
+        main.write_text("(icollect [_ l (ipairs lines)] (string.upper l))\n")
+        self.assertEqual(taro("-i", "-o", main, input="x\ny").stdout, "X\nY\n")
+        self.assertEqual(taro("-o", "-", input="[1 2]").stdout, "1\n2\n")
+        for args in [("-i",), ("-i", "-c", main), ("-o", "-c", main), ("-i", "-e", "-"), ("-i", "-")]:
+            with self.subTest(args=args):
+                self.assertEqual(taro(*args, input="").returncode, 2)
         # A command name wins over a file of the same name; ./ names the file.
         named = self.directory / "test"
         named.write_text("(print :file)\n")

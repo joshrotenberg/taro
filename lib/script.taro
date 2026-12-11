@@ -1,4 +1,4 @@
-; Helpers for scripts. Require them with (local {: sh : sh!} (require :@taro/script)).
+; Helpers for scripts. Require them with (local {: sh : sh! : parse-args} (require :@taro/script)).
 
 (local process (require :@lune/process))
 
@@ -12,6 +12,9 @@
   (each [_ arg (ipairs args)]
     (table.insert words (if (or (= arg "") (string.find arg "%s")) (string.format "%q" arg) arg)))
   (table.concat words " "))
+
+(fn starts-with [s: string prefix: string] -> boolean
+  (= (string.sub s 1 (# prefix)) prefix))
 
 (fn run [name: string forward: boolean ...: any] -> string
   (local given (table.pack ...))
@@ -56,4 +59,64 @@ terminal. Raises an error that holds the exit code if it fails."
   (run "sh!" true ...)
   nil)
 
-{: sh : sh!}
+; How parse-args reads options: :alias maps a short name to a long one, :flags lists the
+; options that never take a value, and :coerce maps an option to "number" to convert it.
+(export-type ArgSpec {:alias (| {[string] string} nil) :flags (| [string] nil) :coerce (| {[string] string} nil)})
+
+; The result of parse-args: the options by name, and the other arguments in order.
+(export-type ParsedArgs {:opts {[string] any} :args [string]})
+
+(fn parse-args [args: [string] spec: (| ArgSpec nil)] -> ParsedArgs
+  "Splits command-line arguments into options and the other arguments. --name value and
+--name=value give a string, a flag or an option with no value after it gives true, and
+--no-name gives false. -n is the option that (. spec.alias :n) names, or n; -abc sets a, b and
+c. -- ends the options."
+  (local alias (or (and spec spec.alias) {}))
+  (local coerce (or (and spec spec.coerce) {}))
+  (local flags: {[string] boolean} {})
+  (each [_ name (ipairs (or (and spec spec.flags) []))]
+    (tset flags name true))
+  (local opts: {[string] any} {})
+  (local positional: [string] [])
+  (fn put [name: string value: any]
+    (if (and (= (. coerce name) "number") (= (type value) "string"))
+        (let [number (tonumber value)]
+          (when (= nil number)
+            (error (.. "--" name " expects a number, got " value) 0))
+          (tset opts name number))
+        (tset opts name value)))
+  (var i 1)
+  (var options-ended false)
+  (while (<= i (# args))
+    (local arg (. args i))
+    (local next-arg (. args (+ i 1)))
+    (local takes-next (and (~= nil next-arg) (not (string.match next-arg "^%-%D"))))
+    (if (or options-ended (= arg "-") (not (starts-with arg "-")))
+        (table.insert positional arg)
+        (= arg "--")
+        (set options-ended true)
+        (starts-with arg "--")
+        (let [(name value) (string.match arg "^%-%-([^=]+)=(.*)$")]
+          (if name
+              (put name value)
+              (let [long (string.sub arg 3)
+                    negated (string.match long "^no%-(.+)$")]
+                (if (and negated (not (. flags long)))
+                    (put negated false)
+                    (and (not (. flags long)) takes-next)
+                    (do (put long next-arg)
+                        (set i (+ i 1)))
+                    (put long true)))))
+        (let [letters (string.sub arg 2)]
+          (if (= 1 (# letters))
+              (let [long (or (. alias letters) letters)]
+                (if (and (not (. flags long)) takes-next)
+                    (do (put long next-arg)
+                        (set i (+ i 1)))
+                    (put long true)))
+              (each [letter (string.gmatch letters ".")]
+                (put (or (. alias letter) letter) true)))))
+    (set i (+ i 1)))
+  {: opts :args positional})
+
+{: sh : sh! : parse-args}
