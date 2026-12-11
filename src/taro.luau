@@ -903,6 +903,17 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return name
 	end
 
+	local multiValue: (Node, Env) -> string
+
+	-- The last argument of a call and the last item of an array keep every value of a call or
+	-- of (values ...), as in Luau. Elsewhere, and for any other form, an operand is one value.
+	local function spread(part: Node, last: boolean, env: Env): string?
+		if last and (isCall(part) or isForm(part, "values") or isForm(part, "->") or isForm(part, "->>")) then
+			return mark(part) .. multiValue(part, env)
+		end
+		return nil
+	end
+
 	-- A call without the surrounding parentheses, so it can be a statement or keep every result.
 	local function call(node: Node, env: Env): string
 		local items = node.items
@@ -922,8 +933,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if name and not (literal and isIdentifier(literal)) then
 				-- A method name that is not a literal identifier is looked up: obj[name](obj, ...).
 				table.move(items, 2, #items, 1, parts)
-				local codes = sequence(parts, env, function(part)
-					return emit(part, env)
+				local codes = sequence(parts, env, function(part, i)
+					return spread(part, i > 2 and i == #parts, env) or emit(part, env)
 				end)
 				local object = codes[1]
 				if not object:gsub("^\1[^\2]*\2", ""):match("^[%a_][%w_]*$") then
@@ -948,7 +959,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 		table.move(items, first, #items, 2, parts)
 		local codes = sequence(parts, env, function(part, i)
-			return if i == 1 and method and part.kind == "symbol" then symbol(part, env) else emit(part, env)
+			return if i == 1 and method and part.kind == "symbol" then symbol(part, env)
+				else spread(part, i > 1 and i == #parts, env) or emit(part, env)
 		end)
 		local callee = prefixExpression(codes[1]) .. (if method then ":" .. method else "")
 		return callee .. "(" .. table.concat(codes, ", ", 2) .. ")"
@@ -962,8 +974,6 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 		return tonumber(items[2].value) :: number
 	end
-
-	local multiValue: (Node, Env) -> string
 
 	local function rawExpression(node: Node, env: Env): string
 		if isForm(node, "->") or isForm(node, "->>") then
@@ -2354,8 +2364,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				end
 				items = expanded or items
 			end
-			local parts = sequence(items, env, function(item)
-				return emit(item, env)
+			local parts = sequence(items, env, function(item, i)
+				return spread(item, node.kind == "vector" and i == #items, env) or emit(item, env)
 			end)
 			if node.kind == "map" then
 				for i = 1, #parts, 2 do

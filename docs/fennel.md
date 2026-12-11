@@ -118,6 +118,7 @@ Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core for
 | `icollect`, `collect`, `fcollect` | Same | `&into` and `&until` supported. Compiled to loops over temporaries |
 | `accumulate`, `faccumulate` | Same | Several accumulators as `(a b)`. Elsewhere than tail position or a multiple binding, the form gives the first |
 | `(values a b)` | Same | |
+| `(f (g))`, `[(g)]`: a call as the last argument or last item keeps every value | Same | `(pick-values 1 (g))` passes one |
 | `(: obj :method args)` | Same | Also a computed method name, `(: obj name)` |
 | `(set unknown.x 1)` | Different | Writes a field of a global; strict `luau-analyze` reports the unknown global. Fennel rejects it when it checks globals, as `fennel file.fnl` does, and `fennel --compile` accepts it |
 | `(:: value Type)` casts | Taro only | |

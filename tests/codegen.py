@@ -139,6 +139,22 @@ class CodegenTests(unittest.TestCase):
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(), ["3", "2", "true", "3"])
 
+    def test_spread_values(self):
+        target = self.compile("""
+            (fn sum [...: number] -> number
+              (accumulate [s 0 _ x (ipairs [...])] (+ s x)))
+            (fn bounds [xs: [number]] -> (values number number)
+              (values (math.min (table.unpack xs)) (math.max (table.unpack xs))))
+            (local xs [3 9 4])
+            (local both: [number] [0 (bounds xs)])
+            (local one: number (math.abs (pick-values 1 (bounds xs))))
+            (print (sum (table.unpack xs)) (# both) one (string.format "%d-%d" (bounds xs)))
+        """)
+        code = target.read_text()
+        self.assertIn("sum(table.unpack(xs))", code)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", target).stdout.split(), ["16", "3", "3", "3-9"])
+
     def test_case(self):
         target = self.compile("""
             (type-alias Shape (| {:kind "circle" :r number} {:kind "rect" :w number :h number}))
