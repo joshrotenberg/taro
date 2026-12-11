@@ -762,7 +762,7 @@ class CodegenTests(unittest.TestCase):
             '  (print (fs.isFile (.. (task-root) "/tasks.taro"))))\n'
             '\n'
             '(task :loop {:depends [:loop]} nil)\n'
-            '(task :fail (error "broke"))\n')
+            '(task :fail (error "broke"))\n', newline="\n")  # LF on Windows too, for fmt --check
         nested = self.directory / "a" / "b"
         nested.mkdir(parents=True)
         for cwd in [self.directory, nested]:
