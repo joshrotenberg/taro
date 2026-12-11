@@ -23,8 +23,9 @@ Usage:
   taro run [--native] <file.taro> [args...]     Compile and run a file, as taro <file.taro> does
   taro repl [--native]                          Start an interactive session
   taro build [--native] <src> -o <out>          Compile a file, or every .taro file under a directory
-  taro check [--native] <file-or-dir>           Type-check with luau-analyze, reporting .taro positions
-  taro fmt [--check] <file-or-dir>              Format files in place, or list files that need it
+  taro check [--native] <paths...>              Type-check files and the .taro files under directories
+                                                with luau-analyze, reporting .taro positions
+  taro fmt [--check] <paths...>                 Format files in place, or list files that need it
   taro fmt -                                    Format standard input to standard output
   taro test [--native] [--match <text>] [paths...]
                                                 Run the tests in *_test.taro files under paths
@@ -70,6 +71,8 @@ local given: string? = nil
 -- Arguments after the file of `run` go to the program.
 local programArgs: {string} = {}
 local testPaths: {string} = {}
+-- The files and directories that fmt and check take.
+local paths: {string} = {}
 local testMatch: string? = nil
 -- -i gives the program the lines of standard input as `lines`; -o prints its result line by line.
 local readLines = false
@@ -109,6 +112,9 @@ while i <= #args do
 		i += 1
 	elseif command == "test" and arg:sub(1, 1) ~= "-" then
 		table.insert(testPaths, arg)
+	elseif (command == "fmt" or command == "check") and arg:sub(1, 1) ~= "-" and given ~= "-" then
+		table.insert(paths, arg)
+		given = given or arg
 	elseif arg == "-o" and (command == "build" or command == "print") and args[i + 1] and not output then
 		output = args[i + 1]
 		i += 1
@@ -186,6 +192,35 @@ local function walk(root: string, skip: string?): {string}
 	end
 	visit("")
 	return found
+end
+
+-- The files that fmt and check work on: each file named, and the .taro files under each
+-- directory named, in order, each once.
+local function taroFiles(roots: {string}): {string}
+	local files: {string} = {}
+	local seen: {[string]: boolean} = {}
+	local function add(path: string)
+		path = normalize(path)
+		if not seen[path] then
+			seen[path] = true
+			table.insert(files, path)
+		end
+	end
+	for _, root in roots do
+		root = trim(root)
+		if fs.isDir(root) then
+			for _, relative in walk(root) do
+				if relative:match("%.taro$") then
+					add(join(root, relative))
+				end
+			end
+		elseif fs.isFile(root) then
+			add(root)
+		else
+			exitWith(root .. ": no such file or directory", 1)
+		end
+	end
+	return files
 end
 
 -- Libraries that ship with Taro, required as `@taro/<name>`: from a checkout, lib/<name>.taro
@@ -443,21 +478,10 @@ if command == "fmt" then
 		end))
 		process.exit(0)
 	end
-	local root = trim(given :: string)
-	local paths: {string} = {}
-	if fs.isDir(root) then
-		for _, relative in walk(root) do
-			if relative:match("%.taro$") then
-				table.insert(paths, join(root, relative))
-			end
-		end
-	else
-		paths = { root }
-	end
 	-- Format everything before writing, so an unreadable file leaves every file as it was.
 	local changed: {{path: string, code: string}} = {}
 	attempt(function()
-		for _, path in paths do
+		for _, path in taroFiles(paths) do
 			local source = fs.readFile(path)
 			local code = Format.format(source, path)
 			if code ~= source then
@@ -689,22 +713,14 @@ if command == "build" then
 end
 
 -- check: compile the checked files and every module they reach through relative requires
--- into a hidden mirror, so that requires between .taro modules resolve. The mirror sits in
--- the closest directory holding all of them, so .luaurc files there and above still apply.
+-- into a hidden mirror, so that requires between .taro modules resolve, and analyze them in
+-- one luau-analyze run. The mirror sits in the closest directory holding all of them, so
+-- .luaurc files there and above still apply.
 
 
-local seeds: {string} = {}
-if isDirectory then
-	for _, relative in walk(input) do
-		if relative:match("%.taro$") then
-			table.insert(seeds, normalize(join(input, relative)))
-		end
-	end
-else
-	seeds = { normalize(input) }
-end
+local seeds = taroFiles(paths)
 if #seeds == 0 then
-	exitWith(input .. ": no .taro files to check", 1)
+	exitWith(table.concat(paths, " ") .. ": no .taro files to check", 1)
 end
 
 -- Compile each seed and follow relative requires from the generated and copied code.
@@ -761,8 +777,10 @@ for _, module in modules do
 		include(parent(module.path))
 	end
 end
-if isDirectory then
-	include(input)
+for _, path in paths do
+	if fs.isDir(path) then
+		include(trim(path))
+	end
 end
 local root = table.concat(common :: {string}, "/")
 if root == "" then

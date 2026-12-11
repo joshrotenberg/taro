@@ -52,7 +52,7 @@ git config core.hooksPath .githooks
 - Add tests for each new form: a runtime `check` and compile-error `rejects` cases in `tests/unit.luau`, and a strict-analyzer case in `tests/codegen.py` when the form affects types or generated statements.
 - Add a new special form or operator to the lists in `editors/vscode/syntaxes/taro.tmLanguage.json`.
 - Document new forms in `docs/reference.md`, and in `docs/fennel.md` when Fennel has a counterpart. `tests/docs.luau` checks that each ` ```taro ` or ` ```clojure ` block compiles, that a ` ```luau ` block after one appears in its output, and that each row of a table headed `Taro | Luau` compiles to output containing its Luau, where ` ... ` matches any text. A `<!-- doctest: forms -->` line before a table adds `forms` before each row, for names the rows need.
-- Format changed `.taro` files with `lune run cli.luau fmt <path>`. `tests/format.luau` fails on an unformatted file under `examples/`, `bench/`, `lib/` or `tests/lib/`, or an unformatted `tasks.taro`.
+- Format changed `.taro` files with `lune run cli.luau fmt <paths...>`. `tests/format.luau` fails on an unformatted file under `examples/`, `bench/`, `lib/` or `tests/lib/`, or an unformatted `tasks.taro`.
 - Generated code must pass `luau-analyze` in `--!strict` mode.
 - Update `docs/reference.md`. Do not edit `CHANGELOG.md`; release-please writes it from PR titles.
 - Title the PR and write each commit as a Conventional Commit; see [Commit messages](#commit-messages). Put a line such as "Closes #123" in the PR body.
