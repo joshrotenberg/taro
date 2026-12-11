@@ -857,23 +857,43 @@ end
 local analyzed = process.exec("luau-analyze", analyzerArgs, { cwd = mirror })
 cleanup()
 
--- luau-analyze --formatter=gnu prints "file:line.column-line.column: Kind: message".
+-- luau-analyze --formatter=gnu prints "file:line.column-line.column: Kind: message", and a
+-- long message continues on the lines after it. It names a target as it was given, and a
+-- module that a target requires by its absolute path in the mirror. When the two are both
+-- analyzed, a diagnostic comes once for each, so each is reported once.
 local report = analyzed.stdout .. analyzed.stderr
+local blocks: {{string}} = {}
 for _, line in report:split("\n") do
+	line = line:gsub("\r$", "")
 	local file, row, column, message = line:match("^(.-):(%d+)%.(%d+)%-%d+%.%d+: (.*)$")
-	local source = if file then sources[(file:gsub("^%./", ""))] else nil
-	if source and row and column and message and not source.map then
-		line = ("%s:%s:%s: %s"):format(source.path, row, column, message)
-	elseif source and row and column and message then
-		local sourceLine, sourceColumn = taro.locate(source.map, tonumber(row) :: number, tonumber(column) :: number)
-		if sourceLine then
-			line = ("%s:%d:%d: %s"):format(source.path, sourceLine, sourceColumn, message)
-		else
-			line = ("%s: %s"):format(source.path, message)
+	if file then
+		local name = file:gsub("\\", "/"):gsub("^%./", "")
+		local _, last = name:find(".*/%.taro%-check/")
+		local source = sources[if last then name:sub(last + 1) else name]
+		if source and not source.map then
+			line = ("%s:%s:%s: %s"):format(source.path, row, column, message)
+		elseif source then
+			local sourceLine, sourceColumn = taro.locate(source.map, tonumber(row) :: number, tonumber(column) :: number)
+			if sourceLine then
+				line = ("%s:%d:%d: %s"):format(source.path, sourceLine, sourceColumn, message)
+			else
+				line = ("%s: %s"):format(source.path, message)
+			end
 		end
+		table.insert(blocks, { line })
+	elseif line ~= "" then
+		if #blocks == 0 then
+			table.insert(blocks, {})
+		end
+		table.insert(blocks[#blocks], line)
 	end
-	if line ~= "" then
-		stdio.ewrite(line .. "\n")
+end
+local reported: {[string]: boolean} = {}
+for _, block in blocks do
+	local text = table.concat(block, "\n")
+	if not reported[text] then
+		reported[text] = true
+		stdio.ewrite(text .. "\n")
 	end
 end
 process.exit(analyzed.code)

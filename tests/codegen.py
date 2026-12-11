@@ -372,6 +372,18 @@ class CodegenTests(unittest.TestCase):
         result = run("lune", "run", "cli.luau", "check", "--native", source, check=False)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
 
+    def test_check_maps_required_modules(self):
+        # luau-analyze names a required module by its absolute path in the mirror (#121).
+        project = self.directory / "req"
+        project.mkdir()
+        (project / "lib.taro").write_text("(fn f [x: number] -> string x)\n{: f}\n")
+        (project / "main.taro").write_text("(local lib (require :./lib))\n(print (lib.f 1))\n")
+        expected = ["lib.taro:1:29: TypeError: Expected this to be 'string', but got 'number'"]
+        for paths in (["main.taro"], ["."], ["main.taro", "lib.taro"]):
+            result = run("lune", "run", ROOT / "cli.luau", "check", *paths, check=False, cwd=project)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr.splitlines(), expected, paths)
+
     def test_multi_file_build_and_check(self):
         project = self.directory / "project"
         (project / "shapes").mkdir(parents=True)
