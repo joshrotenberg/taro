@@ -519,6 +519,34 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("cannot find module ./missing", result.stderr)
 
+    def test_caught_errors(self):
+        # pcall and xpcall see errors at .taro lines, in the program and in modules it requires.
+        (self.directory / "lib.taro").write_text(
+            '; a comment\n'
+            '(fn boom [x] (.. "a" x))\n'
+            '{: boom}\n')
+        main = self.directory / "main.taro"
+        main.write_text(
+            '(local lib (require :./lib))\n'
+            '\n'
+            '(fn local-boom [] (error "local"))\n'
+            '(print (pcall lib.boom nil))\n'
+            '(print (pcall local-boom))\n'
+            '(print (xpcall local-boom (fn [m] (.. "handled " m))))\n'
+            '(print (pcall error "plain" 0))\n'
+            '(local (ok e) (pcall error {:code 7}))\n'
+            '(print ok e.code)\n')
+        lib, path = (self.directory / "lib.taro").as_posix(), main.as_posix()
+        self.assertEqual(run("lune", "run", "cli.luau", main).stdout.splitlines(), [
+            f"false {lib}:2:14: attempt to concatenate string with nil",
+            f"false {path}:3:19: local",
+            f"false handled {path}:3:19: local",
+            "false plain",
+            "false 7",
+        ])
+        result = run("lune", "run", "cli.luau", "-e", '(pcall (fn [] (error "x")))')
+        self.assertEqual(result.stdout, 'false\t"-e:1:15: x"\n')
+
     def test_default_command(self):
         def taro(*args, **kwargs):
             return run("lune", "run", str(ROOT / "cli.luau"), *args, check=False, **kwargs)
