@@ -18,8 +18,8 @@
 (task :codegen "Run tests/codegen.py"
   (sh! (or (. process.env "PYTHON") "python3") "tests/codegen.py" root))
 
-(task :lib "Check and test the libraries in lib/"
-  (sh! "lune" "run" "cli.luau" "check" "tests/lib" root)
+(task :lib "Check tasks.taro and the libraries in lib/, and test the libraries"
+  (sh! "lune" "run" "cli.luau" "check" "tests/lib" "tasks.taro" root)
   (sh! "lune" "run" "cli.luau" "test" "tests/lib" root))
 
 (task :docs "Compile the examples in the docs"
@@ -29,8 +29,7 @@
   (sh! "lune" "run" "tests/format.luau" root))
 
 (task :fmt "Format the .taro files that tests/format.luau checks"
-  (each [_ path (ipairs ["examples" "bench/taro" "lib" "tests/lib" "tasks.taro"])]
-    (sh! "lune" "run" "cli.luau" "fmt" path root)))
+  (sh! "lune" "run" "cli.luau" "fmt" "examples" "bench/taro" "lib" "tests/lib" "tasks.taro" root))
 
 (task :check {:depends [:analyze :unit :codegen :lib :docs :format]}
   "Run the checks above; ./scripts/test.sh also tests commit messages and the editor")

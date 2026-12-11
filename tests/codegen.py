@@ -620,6 +620,39 @@ class CodegenTests(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stderr.split("\n")[0]),
                                  (0, "compiled 1 .taro file to out" if command[0] == "build" else ""))
 
+    def test_several_paths(self):
+        def taro(*args):
+            return subprocess.run(["lune", "run", str(ROOT / "cli.luau"), *args],
+                                  cwd=self.directory, text=True, capture_output=True)
+
+        for name in ["src", "tests"]:
+            (self.directory / name).mkdir()
+        # Bytes, so Windows does not write CRLF, which fmt --check would report.
+        (self.directory / "src" / "lib.taro").write_bytes(b"(fn double [x: number] -> number (* x 2))\n{: double}\n")
+        (self.directory / "tests" / "use.taro").write_bytes(b'(local lib (require :../src/lib))\n(print (lib.double 2))\n')
+        (self.directory / "main.taro").write_bytes(b"(print  1)\n")
+        self.assertEqual(taro("check", "src", "tests", "main.taro").returncode, 0)
+        result = taro("fmt", "--check", "src", "tests", "main.taro", "src/lib.taro")
+        self.assertEqual((result.returncode, result.stdout), (1, "main.taro\n"))
+        (self.directory / "tests" / "use.taro").write_bytes(b'(local lib (require :../src/lib))\n(print (lib.double "2"))\n')
+        result = taro("check", "src", "tests", "main.taro")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("tests/use.taro:2:20: TypeError", result.stderr)
+        self.assertFalse((self.directory / ".taro-check").exists())
+        self.assertEqual(taro("fmt", "main.taro", "src").returncode, 0)
+        self.assertEqual((self.directory / "main.taro").read_text(), "(print 1)\n")
+        for args, code, error in [
+            (("check", "src", "missing"), 1, "missing: no such file or directory\n"),
+            (("fmt", "--check", "missing", "src"), 1, "missing: no such file or directory\n"),
+            (("fmt", "-", "src"), 2, None),
+            (("fmt", "src", "-"), 2, None),
+        ]:
+            with self.subTest(args=args):
+                result = taro(*args)
+                self.assertEqual(result.returncode, code)
+                if error:
+                    self.assertEqual(result.stderr, error)
+
     def test_libraries(self):
         def taro(*args):
             return run("lune", "run", "cli.luau", *args, check=False)
