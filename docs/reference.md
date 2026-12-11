@@ -318,9 +318,9 @@ A hash function `#form` is `(fn [$1 ... $n] form)`, where `$n` is the highest ar
 (print (apply #(* $ 2) 5))
 ```
 ```luau
-print((apply((function(__taro_arg1)
+print(apply((function(__taro_arg1)
 	return (__taro_arg1 * 2)
-end), 5)))
+end), 5))
 ```
 
 A named function keeps its docstring as `---` comment lines above the generated function, where Luau tooling shows them as documentation. Lines after the first lose the indentation they share. An anonymous function's docstring is dropped, and a body that is only a string returns it.
@@ -395,7 +395,7 @@ A name keeps an encoded form, `__taro_` and the hex of its bytes, when its reada
 
 Annotate a name inside a pattern as usual, `[x: number y]`, or the whole pattern with a separate colon: `(fn len [{: x : y}: Point] ...)`. A pattern compiles to a temporary local followed by one `local` per name, so it adds no function calls.
 
-Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, runs as statements before the enclosing statement and leaves its value in a temporary; see [Statement forms in expressions](#statement-forms-in-expressions). A call produces a single value, except in tail position or as the value of a multiple binding; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`. Fennel's names `not=` and `length` mean `~=` and `#`. `(comment ...)` compiles to no code, and its value is `nil`.
+Forms in statement or tail position compile to Luau statements. A statement form used inside an expression, such as `(+ 1 (do ... x))`, runs as statements before the enclosing statement and leaves its value in a temporary; see [Statement forms in expressions](#statement-forms-in-expressions). A call produces a single value, except in tail position, as the value of a multiple binding, or as the last argument of a call or the last item of an array; see [Multiple values](#multiple-values). Literals are described under [Literals](#literals). A semicolon starts a line comment. The prefix operators are `+`, `-`, `*`, `/`, `//`, `%`, `^`, `..`, `=`, `~=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and `#`. Fennel's names `not=` and `length` mean `~=` and `#`. `(comment ...)` compiles to no code, and its value is `nil`.
 
 | Form | Result |
 | --- | --- |
@@ -489,7 +489,7 @@ A function whose last parameter is `...` receives any further arguments. Annotat
 
 `...` is available at the top level of a module, where it holds the module's arguments, and in functions that declare it. Using it anywhere else is a compile error, including in a nested function that does not declare its own `...`. A statement form inside an expression runs in the same function, so `...` works there too.
 
-A call used as an argument still produces one value, so `(g (select 2 ...))` passes only the second argument. Bind the results instead, `(local (b c) (select 2 ...))`, or use `[...]` with destructuring.
+A call that is the last argument keeps every result, so `(g (select 2 ...))` passes the arguments from the second on. See [Multiple values](#multiple-values).
 
 ## Multiple values
 
@@ -507,14 +507,21 @@ A call used as an argument still produces one value, so `(g (select 2 ...))` pas
 | `(pick-values 2 (f x))` in tail position | `local ... = f(x)`, then those two names are returned |
 | `(pick-values 1 (f x))` in tail position | `return (f(x))` |
 | `(pick-values 0 (f x))` in tail position | `f(x)`, then `return` |
+| `(g a (f x))` | `g(a, f(x))`, with every result of `f` |
+| `(g (f x) a)` | `g((f(x)), a)`, with the first result of `f` |
+| `[a (f x)]` | `{a, f(x)}`, with every result of `f` |
+| `(g a (values b (f x)))` | `g(a, b, f(x))` |
+| `(g (pick-values 1 (f x)))` | `g((f(x)))` |
 
 The value of a multiple binding or `set` can be a call, `...`, or `(values ...)`. As in Luau, only the last expression in `(values ...)` contributes more than one value. Missing values are `nil`; extra values are dropped.
 
-`(pick-values n expr)` gives exactly the first `n` values of `expr`, padded with `nil`, where several values count: in tail position, as the value of a multiple binding or `set`, and last in `(values ...)`. `n` must be a non-negative integer literal. Where one value is wanted, such as an argument, it gives the first value, or `nil` for `0`; as a statement it runs `expr`. The temporaries take inferred types, so `luau-analyze` still checks the values.
+`(pick-values n expr)` gives exactly the first `n` values of `expr`, padded with `nil`, where several values count: in tail position, as the value of a multiple binding or `set`, last in `(values ...)`, and as the last argument of a call or the last item of an array. `n` must be a non-negative integer literal. Where one value is wanted, such as an argument, it gives the first value, or `nil` for `0`; as a statement it runs `expr`. The temporaries take inferred types, so `luau-analyze` still checks the values.
 
-Only a call directly in tail position keeps every result. A tail `if` or `when` whose branches are all plain expressions compiles to one Luau `if` expression, which yields one value; write `(values ...)` in a branch, or bind the results first, to return several.
+In tail position, only a call directly there keeps every result. A tail `if` or `when` whose branches are all plain expressions compiles to one Luau `if` expression, which yields one value; write `(values ...)` in a branch, or bind the results first, to return several.
 
-Anywhere else, `(values x)` with one value is just `x`, and `(values a b)` is a compile error. A call that is an argument, a table element or an operand produces one value. `values` and `pick-values` are reserved and cannot be local names.
+As in Luau, the last argument of a call and the last item of an array keep every value of a call or of `(values ...)`. So `(math.max (table.unpack xs))` passes each item of `xs`, `[(f)]` collects the results of `f`, and `(string.format fmt (table.unpack args))` formats them. This holds for method calls too, and for a threading form in that place, which is the call it expands to. To pass one value, write `(pick-values 1 (f))`. A statement form there, such as `(do ... (f))`, gives one value, and so does the value of a table key, `{:a (f)}`.
+
+Anywhere else, `(values x)` with one value is just `x`, and `(values a b)` is a compile error. A call that is an earlier argument, an earlier item, or an operand produces one value. `values` and `pick-values` are reserved and cannot be local names.
 
 Declare several results with a type pack: `(fn divmod [a: number b: number] -> (values number number) ...)` gives `: (number, number)`. The last type in a pack or in a function type's arguments can be variadic: `(-> [number ...string] (values ...number))` gives `((number, ...string) -> (...number))`.
 
