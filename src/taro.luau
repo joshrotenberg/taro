@@ -1146,7 +1146,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 
 	type CaseBinding = { name: Node, path: string }
 	-- A test of a case clause. Pure tests have no effects, so clauses can share them.
-	type Test = { code: string, pure: boolean }
+	-- `tag` marks a test of a field against a literal, such as e.kind == "num", and `presence`
+	-- one that a field bound to a name is not nil.
+	type Test = { code: string, pure: boolean, tag: boolean?, presence: boolean? }
 
 	local function joinTests(tests: {Test}): string
 		local codes: {string} = {}
@@ -1273,12 +1275,14 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local function requireTable()
 			test("type(" .. path .. ") == \"table\"")
 		end
+		-- Whether `path` is a field or an item of the matched value, not the value itself.
+		local inside = path:find("[.%[]") ~= nil
 		if pattern.kind == "number" or pattern.kind == "string" then
-			test(path .. " == " .. emit(pattern, env))
+			table.insert(tests, { code = path .. " == " .. emit(pattern, env), pure = true, tag = inside })
 		elseif pattern.kind == "symbol" then
 			local name = pattern.value
 			if (name:sub(1, 1) == ":" and #name > 1) or literals[name] then
-				test(path .. " == " .. emit(pattern, env))
+				table.insert(tests, { code = path .. " == " .. emit(pattern, env), pure = true, tag = inside })
 			elseif name ~= "_" then
 				local nilable = name:sub(1, 1) == "?" and #name > 1
 				local real = if nilable then name:sub(2) else name
@@ -1292,7 +1296,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				else
 					bind(id, {}, false) -- validates the name
 					if not nilable then
-						test(path .. " ~= nil")
+						table.insert(tests, { code = path .. " ~= nil", pure = true, presence = inside })
 					end
 					bound[real] = path
 					table.insert(binds, { name = id, path = path })
@@ -1533,6 +1537,41 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return result
 		end
 
+		-- An arm that tests a tag and then that fields are present, such as e.kind == "num" and
+		-- e.value ~= nil, becomes a group of the tests before the first presence test, holding
+		-- an arm with the rest. One condition with both makes Luau carry the negation of the
+		-- whole conjunction into the arms after it, where a union of several tagged tables no
+		-- longer has its fields (#120). Nested, each test refines on its own.
+		local function nest(list: {Arm}): {Arm}
+			local result: {Arm} = {}
+			for _, arm in list do
+				local armArms = arm.arms
+				local at: number? = nil
+				local tagged = false
+				if not armArms then
+					for i, test in arm.tests do
+						if test.presence and tagged then
+							at = i
+							break
+						end
+						tagged = tagged or test.tag == true
+					end
+				end
+				if armArms then
+					table.insert(result, { tests = arm.tests, arms = nest(armArms) })
+				elseif at then
+					local tests = arm.tests
+					table.insert(result, {
+						tests = table.move(tests, 1, at - 1, 1, {}),
+						arms = { { tests = table.move(tests, at, #tests, 1, {}), code = arm.code } },
+					})
+				else
+					table.insert(result, arm)
+				end
+			end
+			return result
+		end
+
 		local lines: {string} = table.clone(setup)
 		local scoped = #setup > 0
 		-- Emit arms as an if chain; `miss` is a statement to run when none matches. A group
@@ -1584,13 +1623,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 						branch(joinTests(arm.tests), chain(armArms, nil, true))
 						close()
 					else
-						local flag = temporary()
-						table.insert(lines, "local " .. flag .. " = false")
-						scoped = true
-						branch(joinTests(arm.tests), chain(armArms, flag .. " = true", true))
-						close(flag .. " = true")
-						table.insert(out, block("if " .. flag .. " then", chain(table.move(list, index + 1, #list, 1, {}), miss, true)))
-						return table.concat(out, "\n")
+						fail(node, "internal error: a case group that falls through outside tail position")
 					end
 				end
 			end
@@ -1598,7 +1631,67 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return table.concat(out, "\n")
 		end
 
-		local code = chain(group(arms), nil, false)
+		-- Whether a group that is not the last of its list can fail as a whole, so that the
+		-- arms after it must be tried.
+		local function fallsThrough(list: {Arm}): boolean
+			for index, arm in list do
+				local armArms = arm.arms
+				if armArms then
+					local covered = false
+					for _, member in armArms do
+						covered = covered or #member.tests == 0
+					end
+					if (index < #list and not covered) or fallsThrough(armArms) then
+						return true
+					end
+				end
+			end
+			return false
+		end
+
+		-- Outside tail position an arm cannot return, so when a group may fall through, each
+		-- arm becomes its own if, and a flag records that one matched. `final` is true when
+		-- nothing is tried after the list.
+		local function flat(list: {Arm}, matched: string, final: boolean): string
+			local out: {string} = {}
+			for index, arm in list do
+				local last = final and index == #list
+				local conditions: {string} = {}
+				if index > 1 then
+					table.insert(conditions, "not " .. matched)
+				end
+				if #arm.tests > 0 then
+					table.insert(conditions, joinTests(arm.tests))
+				end
+				local armArms = arm.arms
+				local code: string
+				if armArms then
+					code = flat(armArms, matched, last)
+				else
+					code = arm.code or ""
+					if not last then
+						code = matched .. " = true" .. (if code ~= "" then "\n" .. code else "")
+					end
+				end
+				if #conditions == 0 then
+					table.insert(out, code)
+				else
+					table.insert(out, block("if " .. table.concat(conditions, " and ") .. " then", code))
+				end
+			end
+			return table.concat(out, "\n")
+		end
+
+		local grouped = nest(group(arms))
+		local code: string
+		if tail ~= true and fallsThrough(grouped) then
+			local matched = temporary()
+			table.insert(lines, "local " .. matched .. " = false")
+			scoped = true
+			code = flat(grouped, matched, true)
+		else
+			code = chain(grouped, nil, false)
+		end
 		if code ~= "" then
 			table.insert(lines, code)
 		end
