@@ -151,6 +151,27 @@ This fails with `pair: expected [1 2], got [1 3]`.
 
 The arguments are passed as they are, with no shell; run `(sh "sh" "-c" "...")` for one. The optional table at the end sets `:cwd`, the directory to run in, `:env`, a table of environment variables to add, and `:stdin`, text for the program's standard input. Lune 0.10 cannot pass that text to a program on Windows, so there `:stdin` raises an error instead of running the program with no input. A program that cannot start raises an error such as `sh: cannot run gti: No such file or directory`.
 
+`(parse-args args spec)` splits command-line arguments, such as `[...]` in a script, into options and the other arguments, as [babashka.cli](https://github.com/babashka/cli) does:
+
+```clojure
+(local {: parse-args} (require :@taro/script))
+(local {: opts : args} (parse-args [...] {:alias {:v :verbose} :flags [:verbose] :coerce {:count :number}}))
+(when opts.verbose
+  (print "counting" (or opts.count 1) "of" (table.concat args " ")))
+```
+
+| Argument | Gives |
+| --- | --- |
+| `--name value`, `--name=value` | `name` set to the string `"value"` |
+| `--name` before another option or last, or a name in `:flags` | `name` set to `true`; a flag never takes the next argument |
+| `--no-name` | `name` set to `false` |
+| `-n value`, `-n` | The option that `:alias` maps `n` to, or `n`, read as a long option |
+| `-abc` | `a`, `b` and `c` set to `true`, each through `:alias` |
+| `--` | Ends the options: the arguments after it are plain arguments |
+| `-`, and any argument not starting with `-` | A plain argument, in `args` |
+
+A value that starts with `-` followed by a digit, such as `-5`, is a value, not an option. `:coerce` maps an option to `"number"` to convert its value, raising an error such as `--count expects a number, got many` for a value that is not one. A later option of the same name replaces an earlier one.
+
 ### Core
 
 `@taro/core` holds the functions most programs need for arrays, tables, strings and sets. It is written in Taro, versioned with the compiler, and typed with generics, so `taro check` checks the calls. Every function is eager, a function that gives a table gives a new one, and none changes its arguments. Collection functions take the function first and the array last, as in Clojure. A set is a table whose keys are its members, each mapped to `true`.

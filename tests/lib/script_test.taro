@@ -2,7 +2,7 @@
 ; `taro test tests/lib` from the repository root. The commands run tests/lib/child.luau
 ; with `lune`, which every platform that runs the tests has.
 (import-macros :@taro/test)
-(local {: sh : sh!} (require :@taro/script))
+(local {: sh : sh! : parse-args} (require :@taro/script))
 
 (fn fails-with [text: string f: (-> [...any] any) ...: any]
   (local (ok err) (pcall f ...))
@@ -38,3 +38,20 @@
 
 (deftest sh!-result
   (assert-eq nil (sh! "lune" "run" child "echo")))
+
+(deftest parse-args
+  (assert-eq {:opts {} :args []} (parse-args []))
+  (assert-eq {:opts {:name "x" :n "3" :color false :all true} :args [:a :b]}
+             (parse-args [:a :--name :x :--n=3 :--no-color :b :--all]))
+  (testing "short options, aliases and flags"
+    (assert-eq {:opts {:verbose true :o "out" :x true :y true} :args [:file]}
+               (parse-args [:-v :file :-o :out :-xy] {:alias {:v :verbose} :flags [:verbose]})))
+  (testing "an option before another option, or last, is true"
+    (assert-eq {:opts {:a true :b true} :args []} (parse-args [:--a :--b])))
+  (testing "-- ends the options, and - is an argument"
+    (assert-eq {:opts {:a true} :args ["-" "--b"]} (parse-args ["-" :--a :-- :--b]))
+    (assert-eq {:opts {:input "-"} :args []} (parse-args [:--input "-"])))
+  (testing "coercion"
+    (assert-eq {:opts {:count -5 :n 2} :args []}
+               (parse-args [:--count :-5 :--n=2] {:coerce {:count :number :n :number}}))
+    (fails-with "--count expects a number, got many" parse-args [:--count :many] {:coerce {:count :number}})))
