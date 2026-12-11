@@ -437,6 +437,8 @@ rejects("(type-alias T number | string)", "a union is written (| number string)"
 rejects("(local x: (number | string) 1)", "a union is written (| number string)")
 rejects("(local x: {:v number | string} 1)", "a union is written (| number string)")
 rejects("(local x: Left & Right 1)", "an intersection is written (& Left Right)")
+rejects("(type-alias T Left & Right)", "an intersection is written (& Left Right)")
+rejects("(fn f [x: Left & Right] x)", "an intersection is written (& Left Right)")
 rejects("(local f: (number) -> string print)", "a function type is written (-> [number] string)")
 rejects("(local f: ((number) -> string) print)", "a function type is written (-> [number] string)")
 rejects("(local f: (-> (number) string) print)", "a function type is written (-> [number] string)")
