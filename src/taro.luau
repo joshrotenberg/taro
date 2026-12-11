@@ -602,23 +602,10 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					table.insert(entries, { pattern = rest, annotation = annotation, value = value })
 					i = nextIndex
 				else
-					if token(items[i + 2], "&") then
-						local restName = items[i + 3]
-						if not restName then
-							fail(items[i + 2], "& expects a rest pattern")
-						end
-						if #entries > 0 then
-							entries[#entries].annotation = ": " .. tostring(items[i + 1].value)
-						end
-						local value = "{table.unpack(" .. source .. ", " .. position .. ")}"
-						table.insert(entries, { pattern = restName, annotation = "", value = value })
-						i = i + 4
-					else
-						local child, annotation, nextIndex = bindingEntry(items, i)
-						table.insert(entries, { pattern = child, annotation = annotation, value = source .. "[" .. position .. "]" })
-						position += 1
-						i = nextIndex
-					end
+					local child, annotation, nextIndex = bindingEntry(items, i)
+					table.insert(entries, { pattern = child, annotation = annotation, value = source .. "[" .. position .. "]" })
+					position += 1
+					i = nextIndex
 				end
 			end
 		else
