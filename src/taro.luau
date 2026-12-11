@@ -425,8 +425,58 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		return result
 	end
 
+	-- Emit the type at `index`. A type written as in Luau continues past that one form, as in
+	-- `number | string` or `(number) -> string`; point at Taro's spelling for those.
+	local function typed(items: {Node}, index: number, results: boolean?, pattern: boolean?): string
+		local at = items[index]
+		local op = items[index + 1]
+		local after = items[index + 3]
+		-- `& name` at the end of a pattern, or before &as, is a rest pattern, not an intersection.
+		local rest = pattern and op and op.kind == "symbol" and op.value == "&"
+			and (after == nil or (after.kind == "symbol" and after.value == "&as"))
+		if at.kind == "symbol" and at.value:find("<", 1, true) and not at.value:find(">", 1, true) then
+			local pieces = { at.value }
+			local found = false
+			local nextIndex = index + 1
+			while items[nextIndex] do
+				local piece = items[nextIndex]
+				table.insert(pieces, piece.value)
+				if piece.kind == "symbol" and piece.value:find(">", 1, true) then
+					found = true
+					break
+				end
+				nextIndex += 1
+			end
+			local written = table.concat(pieces, " ")
+			if found and written:sub(-1) ~= "?" then
+				local generic = (written:gsub(",", " "):gsub(">", ""):gsub("<", " "):gsub("%s+", " "))
+					:match("^%s*(.-)%s*$") :: string
+				fail(at, "expected a Luau type name; a generic type is written (of " .. generic .. ")")
+			end
+			local name = at.value:match("^([^<]+)<") :: string
+			fail(at, "expected a Luau type name; a generic type is written (of " .. name .. " arguments ...)")
+		end
+		if op and op.kind == "symbol" and op.value == "->"
+			and items[index + 2] and items[index + 2].kind ~= "number" then
+			local args: {Node} = if at.kind == "list" or at.kind == "vector" then at.items else {at}
+			local parts: {string} = {}
+			for _, arg in ipairs(args) do
+				table.insert(parts, Types.spell(arg))
+			end
+			fail(op, "a function type is written (-> [" .. table.concat(parts, " ") .. "] "
+				.. Types.spell(items[index + 2]) .. ")")
+		end
+		local text = Types.emit(at, path, results)
+		if op and not rest and op.kind == "symbol" and (op.value == "|" or op.value == "&") and items[index + 2] then
+			local form = if op.value == "|" then "a union" else "an intersection"
+			fail(op, form .. " is written (" .. op.value .. " " .. Types.spell(at) .. " "
+				.. Types.spell(items[index + 2]) .. ")")
+		end
+		return text
+	end
+
 	-- A trailing colon consumes the next form as a type, including compound types.
-	local function typedBinding(items: {Node}, index: number): (Node, string, number)
+	local function typedBinding(items: {Node}, index: number, pattern: boolean?): (Node, string, number)
 		local name = items[index]
 		if name.kind ~= "symbol" or name.value:sub(-1) ~= ":" then
 			return name, "", index + 1
@@ -434,14 +484,14 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if not items[index + 1] then
 			fail(name, "expected a type after ':'")
 		end
-		return rename(name, name.value:sub(1, -2)), ": " .. Types.emit(items[index + 1], path), index + 2
+		return rename(name, name.value:sub(1, -2)), ": " .. typed(items, index + 1, nil, pattern), index + 2
 	end
 
 	-- Like typedBinding, but a vector or map pattern takes its type after a separate ':'.
-	local function bindingEntry(items: {Node}, index: number): (Node, string, number)
+	local function bindingEntry(items: {Node}, index: number, pattern: boolean?): (Node, string, number)
 		local node = items[index]
 		if node.kind ~= "vector" and node.kind ~= "map" then
-			return typedBinding(items, index)
+			return typedBinding(items, index, pattern)
 		end
 		if not token(items[index + 1], ":") then
 			return node, "", index + 1
@@ -449,7 +499,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if not items[index + 2] then
 			fail(items[index + 1], "expected a type after ':'")
 		end
-		return node, ": " .. Types.emit(items[index + 2], path), index + 3
+		return node, ": " .. typed(items, index + 2, nil, pattern), index + 3
 	end
 
 	local temporaries = 0
@@ -579,7 +629,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					table.insert(entries, { pattern = rest, annotation = annotation, value = value })
 					i = nextIndex
 				else
-					local child, annotation, nextIndex = bindingEntry(items, i)
+					local child, annotation, nextIndex = bindingEntry(items, i, true)
 					table.insert(entries, { pattern = child, annotation = annotation, value = source .. "[" .. position .. "]" })
 					position += 1
 					i = nextIndex
@@ -695,7 +745,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if not items[start + 1] then
 				fail(items[start], "expected a return type after '->'")
 			end
-			local text = Types.emit(items[start + 1], path, true)
+			local text = typed(items, start + 1, true)
 			resultType = ": " .. text
 			-- A case that matches nothing returns nil, unless the declared type rules nil out.
 			local nilable = text:match("%?$") or text == "any" or text == "unknown" or text == "nil"
@@ -2141,15 +2191,19 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local declared = if op == "fn" then fnName(node) else nil
 
 		if op == "type-alias" or op == "export-type" then
-			if #node.items ~= 3 or node.items[2].kind ~= "symbol" then
+			if #node.items < 3 or node.items[2].kind ~= "symbol" then
 				fail(node, op .. " expects a name and a type")
 			end
 			local name, generics = declarationName(node.items[2])
 			if not Types.typeName(name.value) then
 				fail(name, "invalid type alias name")
 			end
+			local text = typed(node.items, 3)
+			if #node.items ~= 3 then
+				fail(node, op .. " expects a name and a type")
+			end
 			local keyword = if op == "export-type" then "export type " else "type "
-			return finish(keyword .. name.value .. generics .. " = " .. Types.emit(node.items[3], path), "nil")
+			return finish(keyword .. name.value .. generics .. " = " .. text, "nil")
 		elseif op == "local" or op == "var" then
 			if #node.items < 3 then
 				fail(node, op .. " expects a name and a value")
@@ -2439,9 +2493,12 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return "(" .. fn(node, env, "function", "", false, false) .. ")"
 		elseif op == "::" then
 			if #items ~= 3 then
+				if #items > 3 then
+					typed(items, 3)
+				end
 				fail(node, ":: expects a value and a type")
 			end
-			return "(" .. emit(items[2], env) .. " :: " .. Types.emit(items[3], path) .. ")"
+			return "(" .. emit(items[2], env) .. " :: " .. typed(items, 3) .. ")"
 		elseif blockForms[op] then
 			return hoisted()
 		elseif op == "." then

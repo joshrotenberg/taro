@@ -24,6 +24,92 @@ local function typeReference(name: string): boolean
 	return typeName(name)
 end
 
+-- A type form as Taro writes it, for messages that point at Taro's spelling of a form
+-- written as in Luau. Those spellings are translated: one type in braces is an array, a
+-- `:` after an indexer or a field name is dropped, and infix `|` and `->` are prefix forms.
+local spell: (Node) -> string
+
+-- The hint for Luau's infix union or intersection.
+local function infixHint(op: string, members: string): string
+	return (if op == "|" then "a union" else "an intersection")
+		.. " is written (" .. op .. " " .. members .. ")"
+end
+
+-- One item of a record in `spell`, with a Luau field separator folded into the field name.
+-- `unquote` is unwrapped for a comma a macro splices into `{a: number, b: string}`.
+local function recordPart(item: Node): string
+	if item.kind == "list" and item.items[1] and item.items[1].kind == "symbol"
+		and item.items[1].value == "unquote" and item.items[2] then
+		return recordPart(item.items[2])
+	elseif item.kind == "symbol" then
+		local name, rest = item.value:match("^:?([A-Za-z_][A-Za-z_0-9%-]*):(.*)$")
+		if name and rest ~= nil then
+			return if rest == "" then ":" .. name else ":" .. name .. " " .. rest
+		end
+	end
+	return spell(item)
+end
+
+spell = function(at: Node): string
+	if at.kind == "string" then
+		return ("%q"):format(at.value)
+	elseif at.kind == "symbol" or at.kind == "number" then
+		return at.value
+	end
+	local items = at.items
+	local parts: {string} = {}
+	if at.kind == "vector" then
+		for _, item in ipairs(items) do
+			table.insert(parts, spell(item))
+		end
+		return "[" .. table.concat(parts, " ") .. "]"
+	elseif at.kind == "map" then
+		if #items == 1 then
+			return "[" .. spell(items[1]) .. "]"
+		end
+		for _, item in ipairs(items) do
+			if item.kind == "symbol" and item.value == ":" then
+				continue
+			end
+			table.insert(parts, recordPart(item))
+		end
+		return "{" .. table.concat(parts, " ") .. "}"
+	end
+	local head = items[1]
+	if not head then
+		return "()"
+	elseif head.kind == "symbol" and head.value == "unquote" and items[2] then
+		return spell(items[2])
+	elseif #items == 3 and items[2].kind == "symbol" and items[2].value == "->" then
+		local args: {Node} = if head.kind == "list" or head.kind == "vector" then head.items else {head}
+		for _, arg in ipairs(args) do
+			table.insert(parts, spell(arg))
+		end
+		return "(-> [" .. table.concat(parts, " ") .. "] " .. spell(items[3]) .. ")"
+	elseif head.kind == "symbol" and items[2] and items[2].kind == "symbol"
+		and (items[2].value == "|" or items[2].value == "&") then
+		table.insert(parts, spell(head))
+		for i = 3, #items do
+			if not (items[i].kind == "symbol" and (items[i].value == "|" or items[i].value == "&")) then
+				table.insert(parts, spell(items[i]))
+			end
+		end
+		return "(" .. items[2].value .. " " .. table.concat(parts, " ") .. ")"
+	elseif head.kind == "symbol" and head.value == "->" and #items == 3
+		and (items[2].kind == "vector" or items[2].kind == "list") then
+		for _, arg in ipairs(items[2].items) do
+			table.insert(parts, spell(arg))
+		end
+		return "(-> [" .. table.concat(parts, " ") .. "] " .. spell(items[3]) .. ")"
+	elseif #items == 1 then
+		return spell(head)
+	end
+	for _, item in ipairs(items) do
+		table.insert(parts, spell(item))
+	end
+	return "(" .. table.concat(parts, " ") .. ")"
+end
+
 -- `results` allows a type pack such as (values number string), as in a return type.
 local function emit(node: Node, path: string, results: boolean?): string
 	local function fail(at: Node, message: string): never
@@ -44,6 +130,11 @@ local function emit(node: Node, path: string, results: boolean?): string
 				local rest = table.clone(item)
 				rest.value = item.value:sub(4)
 				table.insert(parts, "..." .. visit(rest))
+			elseif item.kind == "symbol" and (item.value == "|" or item.value == "&") then
+				local left = if items[i - 1] then spell(items[i - 1]) else "left"
+				local right = if items[i + 1] then spell(items[i + 1]) else "right"
+				return fail(item, "expected a Luau type name; "
+					.. infixHint(item.value, left .. " " .. right))
 			else
 				table.insert(parts, visit(item))
 			end
@@ -72,15 +163,57 @@ local function emit(node: Node, path: string, results: boolean?): string
 				name = name:sub(1, -2)
 			end
 			if not typeReference(name) and name ~= "nil" and name ~= "true" and name ~= "false" then
+				if name == "|" or name == "&" then
+					return fail(at, "expected a Luau type name; " .. infixHint(name, "left right"))
+				elseif name == "->" then
+					return fail(at, "expected a Luau type name; a function type is written (-> [arguments] result)")
+				elseif name:find("<", 1, true) then
+					if optional then
+						return fail(at, "expected a Luau type name")
+					end
+					local generic = (name:gsub(",", " "):gsub(">", ""):gsub("<", " ")):match("^%s*(.-)%s*$") :: string
+					return fail(at, "expected a Luau type name; a generic type is written (of " .. generic .. ")")
+				end
 				return fail(at, "expected a Luau type name")
 			end
 			return name .. (if optional then "?" else "")
 		elseif at.kind == "vector" then
 			if #items ~= 1 then
+				for i = 2, #items do
+					local item = items[i]
+					if item.kind == "symbol" and (item.value == "|" or item.value == "&") and items[i + 1] then
+						return fail(at, "array type expects one element type; "
+							.. infixHint(item.value, spell(items[1]) .. " " .. spell(items[i + 1])))
+					end
+				end
 				return fail(at, "array type expects one element type")
 			end
 			return "{" .. visit(items[1]) .. "}"
 		elseif at.kind == "map" then
+			-- One type in braces is Luau's array spelling, as in {number}; in Taro it is [number].
+			if #items == 1 and not (items[1].kind == "symbol" and items[1].value == ":") then
+				local only = items[1]
+				if only.kind == "symbol" then
+					local field, fieldType = only.value:match("^:?([A-Za-z_][A-Za-z_0-9%-]*):(.+)$")
+					if field and fieldType then
+						return fail(at, "record type expects field/type pairs; a field is written :"
+							.. field .. " " .. fieldType)
+					end
+				end
+				return fail(at, "record type expects field/type pairs; an array of "
+					.. spell(only) .. " is [" .. spell(only) .. "]")
+			end
+			-- A standalone `:` is Luau's separator after an indexer or a field name.
+			for i, item in ipairs(items) do
+				if item.kind == "symbol" and item.value == ":" then
+					if i == 2 and items[1].kind == "vector" and items[3] then
+						return fail(at, "record type expects field/type pairs; an indexer is written {"
+							.. spell(items[1]) .. " " .. spell(items[3]) .. "}")
+					end
+					return fail(item, "record type expects field/type pairs; a field is written :name type,"
+						.. " with no colon after the name")
+				end
+			end
 			if #items % 2 ~= 0 then
 				return fail(at, "record type expects field/type pairs")
 			end
@@ -99,6 +232,20 @@ local function emit(node: Node, path: string, results: boolean?): string
 				end
 				local name = key.value:match("^:([A-Za-z_][A-Za-z_0-9%-]*)$")
 				if key.kind ~= "symbol" or not name then
+					if key.kind == "symbol" and (key.value == "|" or key.value == "&") and items[i - 1] and items[i + 1] then
+						return fail(key, "expected a record field such as :name; "
+							.. infixHint(key.value, spell(items[i - 1]) .. " " .. spell(items[i + 1])))
+					elseif key.kind == "symbol" then
+						local field = key.value:match("^:?([A-Za-z_][A-Za-z_0-9%-]*):$")
+						local tight, tightType = key.value:match("^:?([A-Za-z_][A-Za-z_0-9%-]*):(.+)$")
+						if field then
+							return fail(key, "expected a record field such as :name; a field is written :"
+								.. field .. " " .. spell(items[i + 1]))
+						elseif tight and tightType then
+							return fail(key, "expected a record field such as :name; a field is written :"
+								.. tight .. " " .. tightType)
+						end
+					end
 					return fail(key, "expected a record field such as :name")
 				end
 				if seen[name] then
@@ -112,12 +259,30 @@ local function emit(node: Node, path: string, results: boolean?): string
 		end
 
 		local head = items[1]
+		-- ((number) -> string) is Luau's function type: the arguments are a list, not a vector.
+		if at.kind == "list" and #items == 3 and items[2].kind == "symbol" and items[2].value == "->" then
+			local args: {Node} = if head.kind == "list" or head.kind == "vector" then head.items else {head}
+			local argParts: {string} = {}
+			for _, arg in ipairs(args) do
+				table.insert(argParts, spell(arg))
+			end
+			return fail(at, "expected a type; a function type is written (-> ["
+				.. table.concat(argParts, " ") .. "] " .. spell(items[3]) .. ")")
+		end
 		if at.kind ~= "list" or not head or head.kind ~= "symbol" then
 			return fail(at, "expected a type")
 		end
 		local parts: {string} = {}
 		if head.value == "->" then
 			if #items ~= 3 or items[2].kind ~= "vector" then
+				if #items == 3 and items[2].kind == "list" then
+					local argParts: {string} = {}
+					for _, arg in ipairs(items[2].items) do
+						table.insert(argParts, spell(arg))
+					end
+					return fail(at, "function type expects (-> [arguments] result); a function type is written (-> ["
+						.. table.concat(argParts, " ") .. "] " .. spell(items[3]) .. ")")
+				end
 				return fail(at, "function type expects (-> [arguments] result)")
 			end
 			return "((" .. pack(items[2].items, 1) .. ") -> " .. result(items[3]) .. ")"
@@ -131,11 +296,33 @@ local function emit(node: Node, path: string, results: boolean?): string
 			return "(" .. table.concat(parts, " " .. head.value .. " ") .. ")"
 		elseif head.value == "of" and #items >= 3 and items[2].kind == "symbol" and typeReference(items[2].value) then
 			for i = 3, #items do
-				table.insert(parts, visit(items[i]))
+				local item = items[i]
+				if item.kind == "symbol" and (item.value == "|" or item.value == "&") then
+					local right = if items[i + 1] then spell(items[i + 1]) else "right"
+					return fail(item, "expected a Luau type name; "
+						.. infixHint(item.value, spell(items[i - 1]) .. " " .. right))
+				end
+				table.insert(parts, visit(item))
 			end
 			return items[2].value .. "<" .. table.concat(parts, ", ") .. ">"
 		elseif head.value == "values" then
 			return fail(at, "a type pack (values ...) is only allowed as a result type")
+		end
+		-- (number | string) is Luau's union: the operator goes first in Taro.
+		if #items >= 3 and items[2].kind == "symbol" and (items[2].value == "|" or items[2].value == "&") then
+			local members: {string} = {spell(head)}
+			for i = 3, #items do
+				if not (items[i].kind == "symbol" and (items[i].value == "|" or items[i].value == "&")) then
+					table.insert(members, spell(items[i]))
+				end
+			end
+			return fail(at, "invalid type form " .. head.value .. "; "
+				.. infixHint(items[2].value, table.concat(members, " ")))
+		end
+		if #items == 1 and head.value ~= "of" and (typeReference(head.value) or head.value == "nil"
+			or head.value == "true" or head.value == "false") then
+			return fail(at, "invalid type form " .. head.value .. "; write " .. head.value
+				.. " without parentheses, or (-> [" .. head.value .. "] result) for a function type")
 		end
 		return fail(at, "invalid type form " .. head.value)
 	end
@@ -143,4 +330,4 @@ local function emit(node: Node, path: string, results: boolean?): string
 	return if results then result(node) else visit(node)
 end
 
-return { emit = emit, identifier = identifier, typeName = typeName }
+return { emit = emit, identifier = identifier, typeName = typeName, spell = spell }
