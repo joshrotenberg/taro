@@ -171,12 +171,48 @@ class CodegenTests(unittest.TestCase):
         """)
         code = target.read_text()
         # Clauses share the table test, so strict Luau refines the union once (#30).
-        self.assertIn('if type(shape) == "table" then\n\t\tif shape.kind == "circle" and shape.r ~= nil then', code)
+        self.assertIn('if type(shape) == "table" then\n\t\tif shape.kind == "circle" then\n\t\t\tif shape.r ~= nil then', code)
         self.assertEqual(code.count('type(shape) == "table"'), 1)
         run("luau-analyze", target)
         self.assertEqual(run("luau", "--codegen", target).stdout.split(),
                          ["3", "6", "ok", "1", "err", "3", "5", "0",
                           "letter", "small", "other", "4", "0"])
+
+    def test_case_on_recursive_union(self):
+        # A tag test and a presence test in one condition made later clauses fail (#120).
+        target = self.compile("""
+            (type-alias Expr (| {:kind :num :value number}
+                                {:kind :var :name string}
+                                {:kind :neg :arg Expr}
+                                {:kind :bin :op string :lhs Expr :rhs Expr}
+                                {:kind :call :name string :args [Expr]}
+                                {:kind :assign :name string :value Expr}))
+            (fn show [e: Expr] -> string
+              (case e
+                {:kind :num : value} (tostring value)
+                {:kind :var : name} name
+                {:kind :neg : arg} (.. "(- " (show arg) ")")
+                {:kind :bin : op : lhs : rhs} (.. "(" op " " (show lhs) " " (show rhs) ")")
+                {:kind :call : name : args} (.. "(" name " " (tostring (# args)) ")")
+                {:kind :assign : name : value} (.. "(set " name " " (show value) ")")))
+            (fn names [e: Expr out: [string]] -> [string]
+              (case e
+                {:kind :var : name} (table.insert out name)
+                {:kind :neg : arg} (names arg out)
+                {:kind :bin : lhs : rhs} (do (names lhs out) (names rhs out))
+                {:kind :assign : name : value} (do (table.insert out name) (names value out))
+                {:kind :call} (table.insert out "call"))
+              out)
+            (local e: Expr {:kind :assign :name :x
+                            :value {:kind :bin :op :+ :lhs {:kind :var :name :y}
+                                    :rhs {:kind :neg :arg {:kind :num :value 2}}}})
+            (print (show e) (table.concat (names e []) ","))
+            (print (case (:: {:kind :num} any) {:kind :num : value} value {:kind :num} :bare _ :none))
+        """)
+        code = target.read_text()
+        self.assertNotIn('e.kind == "assign" and', code)
+        run("luau-analyze", target)
+        self.assertEqual(run("luau", target).stdout.splitlines(), ["(set x (+ y (- 2)))\tx,y", "bare"])
 
     def test_case_in_typed_function(self):
         # Where the declared result type rules out nil, a case that matches nothing raises
