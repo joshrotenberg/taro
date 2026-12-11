@@ -433,7 +433,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local after = items[index + 3]
 		-- `& name` at the end of a pattern, or before &as, is a rest pattern, not an intersection.
 		local rest = pattern and op and op.kind == "symbol" and op.value == "&"
-			and (after == nil or (after.kind == "symbol" and after.value == "&as"))
+			and (after == nil or (after.kind == "symbol" and (after.value == "&as" or after.value == "rest")))
 		if at.kind == "symbol" and at.value:find("<", 1, true) and not at.value:find(">", 1, true) then
 			local pieces = { at.value }
 			local found = false
