@@ -15,6 +15,9 @@ Usage:
   taro [--native] -                             Compile and run standard input
   taro -e <code> [args...]                      Compile and run code in Lune, printing its values;
                                                 with - as the code, read it from standard input
+  taro -i -o -e <code>, taro -i -o <file.taro>  Before -e or a file: -i binds `lines` to the lines of
+                                                standard input, and -o prints each value, or each
+                                                item of an array result, on its own line
   taro -c [--native] <file.taro> [-o <out.luau>]
                                                 Compile a file to stdout, or to <out.luau>
   taro run [--native] <file.taro> [args...]     Compile and run a file, as taro <file.taro> does
@@ -59,6 +62,9 @@ local given: string? = nil
 local programArgs: {string} = {}
 local testPaths: {string} = {}
 local testMatch: string? = nil
+-- -i gives the program the lines of standard input as `lines`; -o prints its result line by line.
+local readLines = false
+local writeLines = false
 local i = 1
 while i <= #args do
 	local arg = args[i]
@@ -85,6 +91,10 @@ while i <= #args do
 		given = args[i + 1]
 		programArgs = table.move(args, i + 2, #args, 1, {})
 		break
+	elseif arg == "-i" and command == "default" and not given and not readLines then
+		readLines = true
+	elseif arg == "-o" and command == "default" and not given and not writeLines then
+		writeLines = true
 	elseif arg == "--match" and command == "test" and args[i + 1] and not testMatch then
 		testMatch = args[i + 1]
 		i += 1
@@ -102,6 +112,11 @@ while i <= #args do
 end
 if command == "default" then
 	command = if given == "-" then "stdin" elseif given then "run" else "repl"
+end
+-- -i and -o go with a program that runs: -e code, a file, or for -o standard input as code.
+if (readLines and ((command ~= "eval" and command ~= "run") or given == "-"))
+	or (writeLines and command ~= "eval" and command ~= "run" and command ~= "stdin") then
+	exitWith(usage, 2)
 end
 if (command ~= "repl" and command ~= "test" and not given) or (command == "build" and not output) then
 	exitWith(usage, 2)
@@ -304,6 +319,20 @@ local function requireFrom(from: string): (string) -> any
 		return loaded[path]
 	end
 end
+-- The globals that -i gives the program: `lines`, the lines of standard input.
+local function inputGlobals(): {[string]: any}
+	local lines: {string} = {}
+	if readLines then
+		for line in (stdio.readToEnd() .. "\n"):gmatch("(.-)\r?\n") do
+			table.insert(lines, line)
+		end
+		if lines[#lines] == "" then
+			table.remove(lines)
+		end
+	end
+	return if readLines then { lines = lines } else {}
+end
+
 -- `script` marks the file named on the command line, which is Taro unless it ends in .luau or
 -- .lua, so a script run through a #! line needs no extension.
 loadFile = function(path: string, script: boolean?): (...any) -> ...any
@@ -315,7 +344,9 @@ loadFile = function(path: string, script: boolean?): (...any) -> ...any
 	else
 		code = fs.readFile(path)
 	end
-	return luau.load(code, { debugName = path, environment = { require = requireFrom(path) } })
+	local environment: {[string]: any} = if script then inputGlobals() else {}
+	environment.require = requireFrom(path)
+	return luau.load(code, { debugName = path, environment = environment })
 end
 
 -- Values from `first` on, as the REPL shows them: strings quoted, separated by tabs.
@@ -326,6 +357,21 @@ local function shownValues(values: {n: number, [number]: any}, first: number): s
 		table.insert(shown, if type(value) == "string" then ("%q"):format(value) else stdio.format(value))
 	end
 	return table.concat(shown, "\t")
+end
+
+-- For -o: each value a program gives, from the second of `results`, on its own line, and
+-- each item of an array on its own line. Strings print without quotes; nil prints nothing.
+local function printLines(results: {n: number, [number]: any})
+	for at = 2, results.n do
+		local value = results[at]
+		if type(value) == "table" then
+			for _, item in ipairs(value) do
+				stdio.write(tostring(item) .. "\n")
+			end
+		elseif value ~= nil then
+			stdio.write(tostring(value) .. "\n")
+		end
+	end
 end
 
 -- Whether a compile error only says that the input stopped early.
@@ -424,10 +470,14 @@ if command == "eval" or command == "stdin" then
 		return taro.compileWithMap(source, name, { native = native, readModule = readModule, requires = luneLibraries })
 	end)
 	maps[name] = map
-	local chunk = luau.load(code, { debugName = name, environment = { require = requireFrom(name) } })
+	local environment = inputGlobals()
+	environment.require = requireFrom(name)
+	local chunk = luau.load(code, { debugName = name, environment = environment })
 	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
 	if not results[1] then
 		exitWith(locateError(tostring(results[2]), maps), 1)
+	elseif writeLines then
+		printLines(results)
 	elseif command == "eval" and (results.n > 2 or (results.n == 2 and results[2] ~= nil)) then
 		stdio.write(shownValues(results, 2) .. "\n")
 	end
@@ -511,9 +561,11 @@ if command == "run" then
 	local chunk = attempt(function()
 		return loadFile(input, true)
 	end)
-	local ran, err = pcall(chunk, table.unpack(programArgs))
-	if not ran then
-		exitWith(locateError(tostring(err), maps), 1)
+	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
+	if not results[1] then
+		exitWith(locateError(tostring(results[2]), maps), 1)
+	elseif writeLines then
+		printLines(results)
 	end
 	process.exit(0)
 end

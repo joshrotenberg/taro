@@ -24,6 +24,8 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro file.taro args...` | Compile and run the file in [Lune](https://github.com/lune-org/lune), passing `args` as `...` |
 | `taro - args...` | Compile and run standard input |
 | `taro -e code args...` | Compile and run `code` in Lune, passing `args` as `...`, and print its values as `repl` does. `taro -e -` reads the code from standard input |
+| `taro -i -e code`, `taro -i file.taro` | Run with `lines` bound to an array of the lines of standard input, without their line breaks |
+| `taro -o -e code`, `taro -o file.taro`, `taro -o -` | Print each value the program gives on its own line, and each item of an array value on its own line, with strings unquoted, in place of what `-e` prints |
 | `taro -c file.taro`, `taro --compile file.taro` | Print the compiled module |
 | `taro -c file.taro -o file.luau` | Write the compiled module to a file, creating its directory |
 | `taro`, `taro repl` | Start an interactive session |

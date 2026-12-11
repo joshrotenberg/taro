@@ -526,6 +526,18 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual(taro("-e", "-", input="(+ 1 2)").stdout, "3\n")
 
         self.assertIn("taro> 3\n", taro(input="(+ 1 2)\n").stdout)
+
+        # -i binds lines to the lines of standard input; -o prints values and array items one per line.
+        self.assertEqual(taro("-i", "-o", "-e", "(icollect [_ l (ipairs lines)] (.. l :!))", input="a\r\nb\n").stdout,
+                         "a!\nb!\n")
+        self.assertEqual(taro("-i", "-e", "(# lines)", input="").stdout, "0\n")
+        self.assertEqual(taro("-o", "-e", '(values 1 nil "s" [2 3])').stdout, "1\ns\n2\n3\n")
+        main.write_text("(icollect [_ l (ipairs lines)] (string.upper l))\n")
+        self.assertEqual(taro("-i", "-o", main, input="x\ny").stdout, "X\nY\n")
+        self.assertEqual(taro("-o", "-", input="[1 2]").stdout, "1\n2\n")
+        for args in [("-i",), ("-i", "-c", main), ("-o", "-c", main), ("-i", "-e", "-"), ("-i", "-")]:
+            with self.subTest(args=args):
+                self.assertEqual(taro(*args, input="").returncode, 2)
         # A command name wins over a file of the same name; ./ names the file.
         named = self.directory / "test"
         named.write_text("(print :file)\n")
