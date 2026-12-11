@@ -29,7 +29,14 @@ end
 -- `:` after an indexer or a field name is dropped, and infix `|` and `->` are prefix forms.
 local spell: (Node) -> string
 
+-- The hint for Luau's infix union or intersection.
+local function infixHint(op: string, members: string): string
+	return (if op == "|" then "a union" else "an intersection")
+		.. " is written (" .. op .. " " .. members .. ")"
+end
+
 -- One item of a record in `spell`, with a Luau field separator folded into the field name.
+-- `unquote` is unwrapped for a comma a macro splices into `{a: number, b: string}`.
 local function recordPart(item: Node): string
 	if item.kind == "list" and item.items[1] and item.items[1].kind == "symbol"
 		and item.items[1].value == "unquote" and item.items[2] then
@@ -124,11 +131,10 @@ local function emit(node: Node, path: string, results: boolean?): string
 				rest.value = item.value:sub(4)
 				table.insert(parts, "..." .. visit(rest))
 			elseif item.kind == "symbol" and (item.value == "|" or item.value == "&") then
-				local form = if item.value == "|" then "a union" else "an intersection"
 				local left = if items[i - 1] then spell(items[i - 1]) else "left"
 				local right = if items[i + 1] then spell(items[i + 1]) else "right"
-				return fail(item, "expected a Luau type name; " .. form
-					.. " is written (" .. item.value .. " " .. left .. " " .. right .. ")")
+				return fail(item, "expected a Luau type name; "
+					.. infixHint(item.value, left .. " " .. right))
 			else
 				table.insert(parts, visit(item))
 			end
@@ -158,12 +164,13 @@ local function emit(node: Node, path: string, results: boolean?): string
 			end
 			if not typeReference(name) and name ~= "nil" and name ~= "true" and name ~= "false" then
 				if name == "|" or name == "&" then
-					local form = if name == "|" then "a union" else "an intersection"
-					return fail(at, "expected a Luau type name; " .. form
-						.. " is written (" .. name .. " left right)")
+					return fail(at, "expected a Luau type name; " .. infixHint(name, "left right"))
 				elseif name == "->" then
 					return fail(at, "expected a Luau type name; a function type is written (-> [arguments] result)")
 				elseif name:find("<", 1, true) then
+					if optional then
+						return fail(at, "expected a Luau type name")
+					end
 					local generic = (name:gsub(",", " "):gsub(">", ""):gsub("<", " ")):match("^%s*(.-)%s*$") :: string
 					return fail(at, "expected a Luau type name; a generic type is written (of " .. generic .. ")")
 				end
@@ -175,9 +182,8 @@ local function emit(node: Node, path: string, results: boolean?): string
 				for i = 2, #items do
 					local item = items[i]
 					if item.kind == "symbol" and (item.value == "|" or item.value == "&") and items[i + 1] then
-						local form = if item.value == "|" then "a union" else "an intersection"
-						return fail(at, "array type expects one element type; " .. form
-							.. " is written (" .. item.value .. " " .. spell(items[1]) .. " " .. spell(items[i + 1]) .. ")")
+						return fail(at, "array type expects one element type; "
+							.. infixHint(item.value, spell(items[1]) .. " " .. spell(items[i + 1])))
 					end
 				end
 				return fail(at, "array type expects one element type")
@@ -227,9 +233,8 @@ local function emit(node: Node, path: string, results: boolean?): string
 				local name = key.value:match("^:([A-Za-z_][A-Za-z_0-9%-]*)$")
 				if key.kind ~= "symbol" or not name then
 					if key.kind == "symbol" and (key.value == "|" or key.value == "&") and items[i - 1] and items[i + 1] then
-						local form = if key.value == "|" then "a union" else "an intersection"
-						return fail(key, "expected a record field such as :name; " .. form
-							.. " is written (" .. key.value .. " " .. spell(items[i - 1]) .. " " .. spell(items[i + 1]) .. ")")
+						return fail(key, "expected a record field such as :name; "
+							.. infixHint(key.value, spell(items[i - 1]) .. " " .. spell(items[i + 1])))
 					elseif key.kind == "symbol" then
 						local field = key.value:match("^:?([A-Za-z_][A-Za-z_0-9%-]*):$")
 						local tight, tightType = key.value:match("^:?([A-Za-z_][A-Za-z_0-9%-]*):(.+)$")
@@ -293,10 +298,9 @@ local function emit(node: Node, path: string, results: boolean?): string
 			for i = 3, #items do
 				local item = items[i]
 				if item.kind == "symbol" and (item.value == "|" or item.value == "&") then
-					local form = if item.value == "|" then "a union" else "an intersection"
 					local right = if items[i + 1] then spell(items[i + 1]) else "right"
-					return fail(item, "expected a Luau type name; " .. form
-						.. " is written (" .. item.value .. " " .. spell(items[i - 1]) .. " " .. right .. ")")
+					return fail(item, "expected a Luau type name; "
+						.. infixHint(item.value, spell(items[i - 1]) .. " " .. right))
 				end
 				table.insert(parts, visit(item))
 			end
@@ -306,15 +310,14 @@ local function emit(node: Node, path: string, results: boolean?): string
 		end
 		-- (number | string) is Luau's union: the operator goes first in Taro.
 		if #items >= 3 and items[2].kind == "symbol" and (items[2].value == "|" or items[2].value == "&") then
-			local form = if items[2].value == "|" then "a union" else "an intersection"
 			local members: {string} = {spell(head)}
 			for i = 3, #items do
 				if not (items[i].kind == "symbol" and (items[i].value == "|" or items[i].value == "&")) then
 					table.insert(members, spell(items[i]))
 				end
 			end
-			return fail(at, "invalid type form " .. head.value .. "; " .. form
-				.. " is written (" .. items[2].value .. " " .. table.concat(members, " ") .. ")")
+			return fail(at, "invalid type form " .. head.value .. "; "
+				.. infixHint(items[2].value, table.concat(members, " ")))
 		end
 		if #items == 1 and head.value ~= "of" and (typeReference(head.value) or head.value == "nil"
 			or head.value == "true" or head.value == "false") then
