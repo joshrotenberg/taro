@@ -528,8 +528,11 @@ class CodegenTests(unittest.TestCase):
         self.assertIn("taro> 3\n", taro(input="(+ 1 2)\n").stdout)
 
         # -i binds lines to the lines of standard input; -o prints values and array items one per line.
-        self.assertEqual(taro("-i", "-o", "-e", "(icollect [_ l (ipairs lines)] (.. l :!))", input="a\r\nb\n").stdout,
-                         "a!\nb!\n")
+        # Bytes, so Windows text mode does not turn the \n into \r\n on the way in.
+        result = subprocess.run(["lune", "run", str(ROOT / "cli.luau"), "-i", "-o", "-e",
+                                 "(icollect [_ l (ipairs lines)] (.. l :!))"],
+                                cwd=ROOT, capture_output=True, input=b"a\r\nb\n")
+        self.assertEqual(result.stdout.replace(b"\r\n", b"\n"), b"a!\nb!\n")
         self.assertEqual(taro("-i", "-e", "(# lines)", input="").stdout, "0\n")
         self.assertEqual(taro("-o", "-e", '(values 1 nil "s" [2 3])').stdout, "1\ns\n2\n3\n")
         main.write_text("(icollect [_ l (ipairs lines)] (string.upper l))\n")
