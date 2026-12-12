@@ -192,6 +192,12 @@ local function read(source: string, filename: string): {Node}
 				take()
 			end
 			local value = source:sub(start, offset - 1)
+			-- [string]? reads as a vector and a separate ?, so it is not an optional type.
+			local before = if start > 1 then source:sub(start - 1, start - 1) else ""
+			if value == "?" and (before == "]" or before == "}" or before == ")") then
+				fail(startLine, startColumn, "unexpected ? after " .. before
+					.. "; write an optional array, record or type form as (| T nil)")
+			end
 			local kind: Kind = "symbol"
 			if value == ".inf" or value == "-.inf" or value == ".nan" or value == "-.nan" then
 				-- Fennel's names for infinity and NaN.

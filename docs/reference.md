@@ -685,6 +685,7 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 | --- | --- |
 | `number?` | `number?` |
 | `[number]` | `{number}` |
+| `(\| [number] nil)` | `({number} \| nil)` |
 | `{:label string :values [number]}` | `{label: string, values: {number}}` |
 | `{[string] number}` | `{[string]: number}` |
 | `"circle"`, `:circle` | `"circle"` (singleton type) |
@@ -693,6 +694,8 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 | `(-> [number number] number)` | `((number, number) -> number)` |
 | `(of Box number)` | `Box<number>` |
 | `(:: x number)` | `(x :: number)` |
+
+`?` makes a type name optional, as in `number?`. An optional array, record or type form is a union with `nil`, such as `(| [number] nil)`; `[number]?` is an error, `unexpected ? after ]`.
 
 `(fn @native ...)` marks one named or anonymous function. Put `(native)` first in a file to emit `--!native` for the whole module. The CLI flag `--native` and the compiler option `{native = true}` request the same module directive. These markers request native compilation when the host enables it. To inspect assembly, run `luau-compile --codegenasm -t1 out.luau`. [Luau function attributes](https://luau.org/attributes/)
 
@@ -842,7 +845,7 @@ A script reads its arguments from `...` when `taro file.taro` runs it, but `...`
 | `{:name string}` | `{name: string}` | `{name: string}` | `expected a record field such as :name` |
 | `{[string] number}` | `{[string]: number}` | `{[string]: number}` | `record type expects field/type pairs` ([#128](https://github.com/joshrotenberg/taro/issues/128)) |
 | `(\| number string)` | `(number \| string)` | `number \| string` | `local expects exactly one value` ([#128](https://github.com/joshrotenberg/taro/issues/128)) |
-| `(\| [number] nil)` | `({number} \| nil)` | `[number]?` | `local expects exactly one value`. `?` follows a type name, as in `number?` ([#108](https://github.com/joshrotenberg/taro/issues/108)) |
+| `(\| [number] nil)` | `({number} \| nil)` | `[number]?` | `unexpected ? after ]; write an optional array, record or type form as (\| T nil)` |
 | `(-> [number] string)` | `((number) -> string)` | `(number) -> string` | `invalid type form number` ([#128](https://github.com/joshrotenberg/taro/issues/128)) |
 | `(of Box number)` | `Box<number>` | `Box<number>` | `expected a Luau type name`. `<T>` only declares type parameters, as in `(type-alias Box<T> ...)` |
 | `(fn f [x: number] -> number x)` | `local function f(x: number): number` | `(fn f [x: number]: number ...)` | `invalid or unbound symbol :` |

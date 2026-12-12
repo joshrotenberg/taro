@@ -20,7 +20,6 @@ Each row is a guess that fails, or fails confusingly, today. Remove a row when t
 | Guess | What happens | Write instead | Issue |
 | --- | --- | --- | --- |
 | `{number}`, `number \| string`, `(number) -> string`, `Box<number>` | Compile error | `[number]`, `(\| number string)`, `(-> [number] string)`, `(of Box number)` | [#128](https://github.com/joshrotenberg/taro/issues/128) |
-| `[T]?`, `{...}?` | Compile error that does not name the type | `(\| [T] nil)` | [#108](https://github.com/joshrotenberg/taro/issues/108) |
 | `(fn M.my-name [] ...)` | `function field names must be Luau identifiers` | `(fn M.my_name [] ...)` | [#107](https://github.com/joshrotenberg/taro/issues/107) |
 | `(var f: T)` for a forward reference | `var expects exactly one value` | `(var f: T (:: nil any))`, then `(set f ...)` | [#123](https://github.com/joshrotenberg/taro/issues/123) |
 | A keyword in a macro is a string | It is a symbol whose name starts with `:` | See [Macros](docs/reference.md#macros) | [#112](https://github.com/joshrotenberg/taro/issues/112) |

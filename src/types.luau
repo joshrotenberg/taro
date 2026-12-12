@@ -81,6 +81,11 @@ local function emit(node: Node, path: string, results: boolean?): string
 			end
 			return "{" .. visit(items[1]) .. "}"
 		elseif at.kind == "map" then
+			for _, item in items do
+				if item.kind == "symbol" and item.value == "?" then
+					return fail(item, "? must follow a type name directly, as in string?; write an optional array, record or type form as (| T nil)")
+				end
+			end
 			if #items % 2 ~= 0 then
 				return fail(at, "record type expects field/type pairs")
 			end
