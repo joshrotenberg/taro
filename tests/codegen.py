@@ -965,14 +965,23 @@ class CodegenTests(unittest.TestCase):
             with self.subTest(cwd=cwd):
                 self.assertEqual(taro("tasks", cwd=cwd).stdout,
                                  "clean  Remove build output\nbuild  Build, passing on arguments\ntools\nloop\nfail\n")
-                self.assertEqual(taro("task", "build", "-x", "y", cwd=cwd).stdout, "clean\nbuild -x y\n")
+                result = taro("task", "build", "-x", "y", cwd=cwd)
+                self.assertEqual((result.stdout, result.stderr),
+                                 ("clean\nbuild -x y\n", "task: clean\ntask: build\n"))
         result = taro("task", "tools", cwd=nested)
         self.assertEqual(result.stdout.replace("\r\n", "\n").splitlines()[0::2], ["lune", "true"])
-        self.assertEqual(taro("task", "tools", "--quiet").returncode, 0)
+        # sh! shows its command; sh does not.
+        self.assertEqual(result.stderr, "task: tools\n$ lune --version\n")
+        # --quiet before the task name is taro's; after it, the task's.
+        result = taro("task", "--quiet", "tools", "--quiet")
+        self.assertEqual((result.returncode, result.stdout.replace("\r\n", "\n").splitlines()[1:],
+                          result.stderr), (0, ["true"], ""))
         for args, code, error in [
             (("task", "nope"), 1, "no task named nope\n"),
             (("task", "loop"), 1, "task cycle: loop -> loop\n"),
-            (("task", "fail"), 1, "tasks.taro:15:13: broke\n"),
+            (("task", "fail"), 1, "task: fail\ntask fail: tasks.taro:15:13: broke\n"),
+            (("task", "--quiet", "fail"), 1, "task fail: tasks.taro:15:13: broke\n"),
+            (("task", "--quiet"), 2, None),
             (("task",), 2, None),
             (("tasks", "x"), 2, None),
         ]:

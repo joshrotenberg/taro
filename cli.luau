@@ -31,7 +31,9 @@ Usage:
                                                 Run the tests in *_test.taro files under paths
   taro tasks                                    List the tasks of tasks.taro, found in the current
                                                 directory or a parent
-  taro task [--native] <name> [args...]         Run a task after its dependencies, each once
+  taro task [--native] [--quiet] <name> [args...]
+                                                Run a task after its dependencies, each once,
+                                                naming each task and sh! command on stderr
   taro --version                                Print the version
 
 A command name wins over a file of the same name: `taro ./test` runs a file named test.
@@ -74,6 +76,8 @@ local testPaths: {string} = {}
 -- The files and directories that fmt and check take.
 local paths: {string} = {}
 local testMatch: string? = nil
+-- taro task --quiet: no task: and $ lines on standard error.
+local quiet = false
 -- -i gives the program the lines of standard input as `lines`; -o prints its result line by line.
 local readLines = false
 local writeLines = false
@@ -91,6 +95,8 @@ while i <= #args do
 		process.exit(0)
 	elseif arg == "--native" and command ~= "fmt" then
 		native = true
+	elseif arg == "--quiet" and command == "task" and not quiet then
+		quiet = true
 	elseif arg == "--check" and command == "fmt" then
 		checkOnly = true
 	elseif arg == "-" and (command == "fmt" or command == "default") and not given then
@@ -645,9 +651,25 @@ if command == "task" or command == "tasks" then
 		end
 		process.exit(0)
 	end
-	local ran, failure = pcall(library.run, given, table.unpack(programArgs))
-	if not ran then
-		exitWith(locateError(tostring(failure), maps), 1)
+	local planned, order = pcall(library.plan, given)
+	if not planned then
+		exitWith(locateError(tostring(order), maps), 1)
+	end
+	requireFrom("tasks")("@taro/script")["set-echo"](not quiet)
+	-- Each task is named on standard error before it runs, and in its error if it fails.
+	for index, entry in order do
+		if not quiet then
+			stdio.ewrite("task: " .. entry.name .. "\n")
+		end
+		local ran, failure
+		if index == #order then
+			ran, failure = pcall(entry.run, table.unpack(programArgs))
+		else
+			ran, failure = pcall(entry.run)
+		end
+		if not ran then
+			exitWith(("task %s: %s"):format(entry.name, locateError(tostring(failure), maps)), 1)
+		end
 	end
 	process.exit(0)
 end

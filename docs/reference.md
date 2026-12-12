@@ -47,7 +47,7 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro fmt -` | Format standard input to standard output |
 | `taro test paths...` | Run the tests in each `*_test.taro` and `*-test.taro` file under `paths`, by default `.`. See [Tests](#tests) |
 | `taro tasks` | List the tasks in `tasks.taro`, found in the current directory or the closest parent that has one. See [Tasks](#tasks) |
-| `taro task name args...` | Run a task after its dependencies, passing `args` to it |
+| `taro task name args...` | Run a task after its dependencies, passing `args` to it. `--quiet` before `name` stops it naming each task and command on standard error |
 | `taro --version` | Print the version |
 
 A command name wins over a file of the same name: `taro test` runs the tests, while `taro ./test` runs a file named `test`. The file to run is compiled as Taro whatever its extension, unless it ends in `.luau` or `.lua`. Each command except `fmt` and `--version` takes `--native`, before the file. `test` also takes `--match text`, which runs only the tests whose names contain `text`. Errors and diagnostics go to stderr.
@@ -161,6 +161,7 @@ This fails with `pair: expected [1 2], got [1 3]`.
 | --- | --- |
 | `(sh program arg ... options)` | Run `program` with the arguments and give its output, without a final line break. If it exits with a code other than 0, raise an error such as `git push exited with code 1: ...`, holding the program's error output |
 | `(sh! program arg ... options)` | Run `program` as `sh` does, with its output and error output going straight to the terminal; give `nil` |
+| `(set-echo on)` | Set whether `sh!` writes each command to standard error before running it, as `$ git push origin main`. Off, except under `taro task` |
 
 The arguments are passed as they are, with no shell; run `(sh "sh" "-c" "...")` for one. The optional table at the end sets `:cwd`, the directory to run in, `:env`, a table of environment variables to add, and `:stdin`, text for the program's standard input. Lune 0.10 cannot pass that text to a program on Windows, so there `:stdin` raises an error instead of running the program with no input. A program that cannot start raises an error such as `sh: cannot run gti: No such file or directory`.
 
@@ -209,12 +210,24 @@ clean  Remove build output
 build  Compile src to out
 greet  Greet the people named after the task
 $ taro task greet --loud ana bo
+task: greet
 HELLO ana bo
 ```
 
 `(task name options doc body ...)` defines a task. `name` is a string such as `:build`. `options`, a table, is optional; its `:depends` lists the tasks to run first. `doc` is an optional string, shown by `taro tasks`. The body runs with the arguments given after the task name as `...`. A file named `tasks.taro` needs no import for `task`, for `task-root`, or for `sh`, `sh!` and `parse-args` from [`@taro/script`](#scripts), in any command, so `taro check tasks.taro` type-checks it. Elsewhere, import the macro with `(import-macros :@taro/task)`.
 
-`taro task` runs the dependencies first, each once, in the order `:depends` lists them, depth first, then the task. Only the task named on the command line receives the arguments. Before anything runs, it reports a dependency cycle, such as `task cycle: a -> b -> a`, an unknown task, or a dependency that is not defined, with exit code 1. An error in a task stops the run with exit code 1, reporting its `.taro` position; `sh!` raises one when a program fails.
+`taro task` runs the dependencies first, each once, in the order `:depends` lists them, depth first, then the task. Only the task named on the command line receives the arguments. Before anything runs, it reports a dependency cycle, such as `task cycle: a -> b -> a`, an unknown task, or a dependency that is not defined, with exit code 1. An error in a task stops the run with exit code 1, reporting the task and its `.taro` position; `sh!` raises one when a program fails.
+
+To keep logs readable, `taro task` writes `task: name` to standard error before each task it runs, and `sh!` writes each command, as `$ program args`, before running it; `sh` does not, since its output is a value. `taro task --quiet name` writes neither. An option after the task name goes to the task.
+
+```text
+$ taro task build
+task: clean
+task: build
+$ taro build src -o out
+src/main.taro:3:2: unknown name pritn
+task build: tasks.taro:7:3: taro build src -o out exited with code 1
+```
 
 Tasks run in the directory `taro` was started in, which may be below the one holding `tasks.taro`. `(task-root)` gives the absolute path of the directory holding `tasks.taro`; pass `{:cwd (task-root)}` to `sh` and `sh!`, or join paths to it, to work from there. Lune cannot change its own working directory, so relative paths in `fs` calls stay relative to where `taro` started.
 
