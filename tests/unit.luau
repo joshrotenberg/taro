@@ -891,6 +891,12 @@ rejects('(print "a"b)', 'case.taro:1:11: expected whitespace or a closing bracke
 rejects('(print "a""b")', "expected whitespace or a closing bracket after a string")
 rejects('(print "a"1)', "expected whitespace or a closing bracket after a string")
 rejects('"a":k', "expected whitespace or a closing bracket after a string")
+-- ? after a closing bracket is not an optional type (#108).
+rejects("(local x: [string]? nil)", "case.taro:1:19: unexpected ? after ]; write an optional array, record or type form as (| T nil)")
+rejects("(local x: {:a number}? nil)", "case.taro:1:22: unexpected ? after }")
+rejects("(local x: (| string number)? nil)", "case.taro:1:28: unexpected ? after )")
+rejects("(local x: {:a [string] ?} {:a []})", "case.taro:1:24: ? must follow a type name directly, as in string?")
+emits("(local x: (| [string] nil) nil)", "local x: ({string} | nil) = nil")
 check('(.. "a" "b")', "ab")
 check('(. ["a"] 1)', "a")
 check('(. {:k "v"} :k)', "v")
