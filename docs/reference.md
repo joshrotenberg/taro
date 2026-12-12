@@ -272,6 +272,8 @@ The functions of `@taro/task` are for `taro task`, and for testing tasks:
 
 `set` is a special form, so destructuring the module as `(local {: set} ...)` does not work; call it as `c.set`.
 
+A function passed to `map`, `filter`, `reduce`, `sort-by` and the others needs typed parameters to pass `taro check` when it applies arithmetic or `..` to them: write `(c.map (fn [x: Item] (* 2 x.n)) xs)`, not `(c.map #(* 2 $.n) xs)`. Luau does not infer a function literal's parameters from the array passed with it. Typed parameters always work, and a function that is already typed, such as `c.inc`, needs nothing.
+
 ## Language
 
 | Source | Meaning |
@@ -322,6 +324,8 @@ print(apply((function(__taro_arg1)
 	return (__taro_arg1 * 2)
 end), 5))
 ```
+
+A parameter of a generic function, such as `map`'s in `@taro/core`, is not such a place: Luau does not infer the arguments of a function passed there. See [Writing code that passes `check`](#writing-code-that-passes-check).
 
 A named function keeps its docstring as `---` comment lines above the generated function, where Luau tooling shows them as documentation. Lines after the first lose the indentation they share. An anonymous function's docstring is dropped, and a body that is only a string returns it.
 
@@ -654,6 +658,21 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 | `(:: x number)` | `(x :: number)` |
 
 `(fn @native ...)` marks one named or anonymous function. Put `(native)` first in a file to emit `--!native` for the whole module. The CLI flag `--native` and the compiler option `{native = true}` request the same module directive. These markers request native compilation when the host enables it. To inspect assembly, run `luau-compile --codegenasm -t1 out.luau`. [Luau function attributes](https://luau.org/attributes/)
+
+## Writing code that passes `check`
+
+Some programs that run correctly fail `taro check` because of how Luau infers types, not because of a bug in the program. Each row gives the diagnostic, shortened to its key part where it spans several lines, the source that causes it, and a fix. `tests/codegen.py` checks every row against the Luau version in `rokit.toml`, so a row goes when an upgrade fixes it. Forward references ([#123](https://github.com/joshrotenberg/taro/issues/123)) and a tail `case` whose branches give no values ([#106](https://github.com/joshrotenberg/taro/issues/106)) have issues of their own.
+
+| Diagnostic | Source | Fix |
+| --- | --- | --- |
+| `Expected this to be 'string', but got 'nil'` | A function that gives a string in one branch and `nil` in another, such as `(case x :a "one" _ nil)` or a `when` whose body has several forms. Luau takes the first `return` as the result type | Declare the result: `(fn f [x: string] -> string? ...)` |
+| `Expected the indexer result to be exactly { kind: string, value: number }` | `(table.insert toks {:kind :num :value 1})`, where `toks` is `[Token]` and `Token` is a union of tables with a singleton `kind`. Luau infers `kind: string` for the literal | Give the literal a typed place first: `(local t: Token {:kind :num :value 1})`, or pass it to `(fn push [t: Token] (table.insert toks t))` |
+| `Operator '+' could not be applied` to an `unknown` operand, `Consider annotating the return`, `Consider placing the following annotations on the arguments` | A hash function that applies arithmetic or `..` to its arguments, passed to a generic function, such as `(c.map #(* 2 $.n) xs)`, `(c.reduce #(+ $1 $2.n) 0 xs)` or `(c.sort-by #(- $.n) xs)`. Luau does not infer a function literal's parameters from the generic function's other arguments | Type the parameters: `(c.map (fn [x: Item] (* 2 x.n)) xs)` |
+| `Operator '#' could not be applied to operand of type unknown` | `(local empty? #(= 0 (# $)))`: a hash function without a typed place | Type the local, `(local empty?: (-> [[any]] boolean) #(= 0 (# $)))`, or write `(fn empty? [xs: [any]] ...)` |
+| `Operator '+' could not be applied to operands of types unknown and number` | The values of a table that starts empty and is filled later, such as `(local m {})` followed by `(set m.a 1)`, or `(doto {} (tset :a 1))` | Type the table: `(local m: {[string] number} {})` |
+| `Cannot iterate over a table without indexer` | `(each [k v {:a 1}] ...)`: a table literal has no indexer type | `(each [k v (pairs {:a 1})] ...)`, or a table typed with an indexer, such as `{[string] number}` |
+| `` op: string & ~"=" `` in a type that `is not a subtype of` the declared one | `(set lhs {:kind :bin : op ...})` where a test such as `(= op :=)` has narrowed `op`: the table takes the narrowed type | Bind the table to a typed local first, `(local node: Node {:kind :bin : op ...})`, then `(set lhs node)` |
+| `Expected this to be`, with `Stack<number>` and `Stack<unknown>` on the lines after it | `(local s: (of Stack number) (Stack.new))`, where `Stack.new<T>` takes no argument of type `T` | Cast the call: `(local s (:: (Stack.new) (of Stack number)))` |
 
 ## Macros
 

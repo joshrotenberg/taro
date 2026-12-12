@@ -424,6 +424,70 @@ class CodegenTests(unittest.TestCase):
         result = run("lune", "run", "cli.luau", "check", "--native", source, check=False)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
 
+    def test_check_workarounds(self):
+        # The rows of "Writing code that passes `check`" in docs/reference.md: each program fails
+        # `check` with the diagnostic, and its fix passes. When a Luau upgrade makes a program pass,
+        # remove its row there and here.
+        core = "(local c (require :@taro/core))\n(export-type Item {:n number})\n(local xs: [Item] [{:n 1} {:n 2}])\n"
+        token = '(export-type Token (| {:kind "num" :value number} {:kind "op" :op string}))\n(local toks: [Token] [])\n'
+        node = ('(export-type Node (| {:kind "num" :value number} {:kind "bin" :op string :left Node :right Node}))\n'
+                '(fn parse [op: string] -> Node\n  (var lhs: Node {:kind :num :value 1})\n')
+        stack = ('(export-type Stack<T> {:items [T]})\n(local Stack {})\n'
+                 '(fn Stack.new<T> [] -> (of Stack T) {:items []})\n')
+        rows = [
+            ('(fn f [x: string] (case x :a "one" _ nil))\n(f :a)\n',
+             "Expected this to be 'string', but got 'nil'",
+             '(fn f [x: string] -> string? (case x :a "one" _ nil))\n(f :a)\n'),
+            ('(fn f [x: string] (when (= x :a) (print x) "one"))\n(f :a)\n',
+             "Expected this to be 'string', but got 'nil'",
+             '(fn f [x: string] -> string? (when (= x :a) (print x) "one"))\n(f :a)\n'),
+            (token + "(table.insert toks {:kind :num :value 1})\ntoks\n",
+             "Expected the indexer result to be exactly `{ kind: string, value: number }`",
+             token + "(local t: Token {:kind :num :value 1})\n(table.insert toks t)\n"
+             "(fn push [t: Token] (table.insert toks t))\n(push {:kind :op :op :+})\ntoks\n"),
+            (core + "(print (c.map #(* 2 $.n) xs))\n",
+             "Consider annotating the return",
+             core + "(print (c.map (fn [x: Item] (* 2 x.n)) xs))\n"),
+            ("(local c (require :@taro/core))\n(print (c.map #(* 2 $) [1 2]))\n",
+             "Consider placing the following annotations on the arguments",
+             "(local c (require :@taro/core))\n(print (c.map (fn [x: number] (* 2 x)) [1 2]))\n"),
+            (core + "(print (c.reduce #(+ $1 $2.n) 0 xs))\n",
+             "Operator '+' could not be applied",
+             core + "(print (c.reduce (fn [sum: number x: Item] (+ sum x.n)) 0 xs))\n"),
+            (core + "(print (c.sort-by #(- $.n) xs))\n",
+             "Operator '-' could not be applied to operand of type unknown",
+             core + "(print (c.sort-by (fn [x: Item] (- x.n)) xs))\n"),
+            ("(local empty? #(= 0 (# $)))\n(print (empty? []))\n",
+             "Operator '#' could not be applied to operand of type unknown",
+             "(local empty?: (-> [[any]] boolean) #(= 0 (# $)))\n(print (empty? []))\n"),
+            ("(local m {})\n(set m.a 1)\n(each [k v (pairs m)] (print k (+ v 1)))\n",
+             "Operator '+' could not be applied to operands of types unknown and number",
+             "(local m: {[string] number} {})\n(set m.a 1)\n(each [k v (pairs m)] (print k (+ v 1)))\n"),
+            ("(local m (doto {} (tset :a 1)))\n(each [k v (pairs m)] (print k (+ v 1)))\n",
+             "Operator '+' could not be applied to operands of types unknown and number",
+             "(local m: {[string] number} {})\n(tset m :a 1)\n(each [k v (pairs m)] (print k (+ v 1)))\n"),
+            ("(each [k v {:a 1}] (print k v))\n",
+             "Cannot iterate over a table without indexer",
+             "(each [k v (pairs {:a 1})] (print k v))\n"),
+            (node + "  (when (~= op :=)\n    (set lhs {:kind :bin : op :left lhs :right lhs}))\n  lhs)\nparse\n",
+             'op: string & ~"="',
+             node + "  (when (~= op :=)\n    (local next: Node {:kind :bin : op :left lhs :right lhs})\n"
+             "    (set lhs next))\n  lhs)\nparse\n"),
+            (stack + "(local s: (of Stack number) (Stack.new))\n(table.insert s.items 1)\ns\n",
+             "'Stack<unknown>'",
+             stack + "(local s (:: (Stack.new) (of Stack number)))\n(table.insert s.items 1)\ns\n"),
+        ]
+        source = self.directory / "main.taro"
+        for program, diagnostic, fix in rows:
+            with self.subTest(program=program):
+                source.write_text(program, newline="\n")
+                result = run("lune", "run", "cli.luau", "check", source, check=False)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+                source.write_text(fix, newline="\n")
+                result = run("lune", "run", "cli.luau", "check", source, check=False)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_check_maps_required_modules(self):
         # luau-analyze names a required module by its absolute path in the mirror (#121).
         project = self.directory / "req"
