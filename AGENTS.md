@@ -15,7 +15,7 @@ Taro is a Lisp that compiles to strict-typed Luau. [docs/reference.md](docs/refe
 
 ## Wrong first guesses
 
-Each row is a guess that fails, or fails confusingly, today. Remove a row when the PR that fixes its issue merges.
+Each row is a guess that fails, or fails confusingly, today. Remove a row when the PR that fixes its issue merges. [Coming from Fennel, Clojure or Luau](docs/reference.md#coming-from-fennel-clojure-or-luau) has more, including guesses that compile to something else without an error, such as `#xs` and `(:name person)`.
 
 | Guess | What happens | Write instead | Issue |
 | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Taro language reference
 
-Taro compiles to a standalone [Luau](https://luau.org) module with `--!strict`. This page lists every form the compiler accepts. For planned features, see the [roadmap issues](https://github.com/joshrotenberg/taro/issues).
+Taro compiles to a standalone [Luau](https://luau.org) module with `--!strict`. This page lists every form the compiler accepts. For planned features, see the [roadmap issues](https://github.com/joshrotenberg/taro/issues). If you know Fennel, Clojure or Luau, read [Coming from Fennel, Clojure or Luau](#coming-from-fennel-clojure-or-luau) first: it lists the guesses from those languages that compile to something else, or fail with an error that does not say what to write.
 
 ## Compiler API
 
@@ -739,3 +739,57 @@ A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is 
 
 **How it works.** The compiler expands each top-level form after the macros defined before it, then compiles the result. A macro body compiles with the Taro compiler and runs through `loadstring`, which the Luau CLI and Lune provide. `import-macros` reads the other file through `options.readModule`, which the CLI supplies, and keeps only the macros it defines with `macro` and `macros`. The macros it imports are not passed on, though its templates can use them. That file still builds as a module that returns `nil`. To share helper functions between macros, define them with `(macros ...)`. `in-scope?` is not available, because macros are expanded before any local is compiled.
 
+## Coming from Fennel, Clojure or Luau
+
+Each row gives the Taro to write, the Luau it compiles to, the guess it replaces, and what the guess does. `taro check` reports many of the guesses that compile, as an unknown global or a call of a value that is not a function. A row with an issue goes when that issue is fixed; [Taro and Fennel](fennel.md) compares the two form by form.
+
+### From Clojure and Fennel
+
+<!-- doctest: (local xs [10 20]) (local person {:name "Ada"}) (local n 1) (local M {}) -->
+| Taro | Luau | Instead of | What the guess does |
+| --- | --- | --- | --- |
+| `(fn add [a b] (+ a b))` | `local function add(a, b)` | `(defn add [a b] ...)`, `(lambda [a b] ...)` | Calls a global named `defn`, which fails at runtime. So does any other unknown name that is a Luau identifier, such as `str`, `count`, `first`, `cond`, `loop` or Fennel's `global`, `partial` and `lshift`. An unknown name with `-`, `?` or `!`, such as `nil?`, is a compile error ([#126](https://github.com/joshrotenberg/taro/issues/126)) |
+| `(.. "n=" (tostring n))`, `(string.format "n=%d" n)` | `("n=" .. tostring(n))`, `string.format("n=%d", n)` | `(str "n=" n)` | Calls a global named `str` |
+| `(if (> n 0) :pos (< n 0) :neg :zero)` | `if (n > 0) then "pos" elseif (n < 0) then "neg" else "zero"` | `(cond ...)` | Calls a global named `cond` |
+| `(. xs 1)` | `xs[1]` | `(first xs)`, `(nth xs 0)` | Calls a global. Arrays start at 1 |
+| `person.name`, `(. person :name)` | `person.name` | `(:name person)` | Calls the string `"name"`: `attempt to call a string value` |
+| `{:a 1 :b 2}` | `{a = 1, b = 2}` | `{:a 1, :b 2}` | `,` is unquote, not whitespace: `unquote must be inside a quasiquote` |
+| `{:a true :b true}` | `{a = true, b = true}` | `#{:a :b}` | There is no set literal: `#` makes a hash function, here one that returns `{:a :b}` |
+| `#(+ $ 1)` | `function(__taro_arg1)` | `#(+ % 1)` | `invalid or unbound symbol %`. A hash function's arguments are `$`, `$1` to `$9` and `$...` |
+| `(fn f [a ...] [...])` | `local function f(a, ...)` | `(fn f [a & rest] ...)` | `expected a binding name`. `&` belongs to destructuring patterns, such as `(let [[a & rest] xs] ...)` |
+| `(each [_ x (ipairs xs)] (print x))` | `for _, x in ipairs(xs) do` | `(each [x xs] ...)` | Over a plain table, `each` binds the key first, so `x` is each index |
+| `(set _G.answer 42)` | `_G.answer = 42` | `(global answer 42)` | Calls a global named `global` |
+| `(bit32.lshift 1 2)` | `bit32.lshift(1, 2)` | `(lshift 1 2)`, `(band a b)` | Calls a global named `lshift` |
+| `(fn M.my_name [] 1)`, `(set M.my-name (fn [] 1))` | `function M.my_name()`, `M["my-name"] = (function()` | `(fn M.my-name [] ...)` | `function field names must be Luau identifiers` ([#107](https://github.com/joshrotenberg/taro/issues/107)) |
+| `(var f: (-> [number] number) (:: nil any))` | `local f: ((number) -> number) = (nil :: any)` | `(var f)`, `(var f: T)` for a function defined later | `var expects a name and a value`, or `var expects exactly one value` with a type. Set `f` once the function exists ([#123](https://github.com/joshrotenberg/taro/issues/123)) |
+
+`=` compares tables by identity, as in Fennel and Luau, so `(= [1] [1])` is `false`.
+
+A keyword such as `:name` reaches a macro as a symbol whose name starts with `:`, not as a string form ([#112](https://github.com/joshrotenberg/taro/issues/112)):
+
+```clojure
+(macro key-name [k]
+  (assert-compile (and (sym? k) (= (k.value:sub 1 1) ":")) "expected a keyword" k)
+  (k.value:sub 2))
+(print (key-name :clean))
+```
+
+A script reads its arguments from `...` when `taro file.taro` runs it, but `...` is empty when Lune runs the file that `taro build` made, so run scripts with `taro` ([#125](https://github.com/joshrotenberg/taro/issues/125)).
+
+### From Luau
+
+<!-- doctest: (local xs [10 20]) (local n 1) -->
+| Taro | Luau | Instead of | What the guess does |
+| --- | --- | --- | --- |
+| `[number]` | `{number}` | `{number}` | `record type expects field/type pairs` ([#128](https://github.com/joshrotenberg/taro/issues/128)) |
+| `{:name string}` | `{name: string}` | `{name: string}` | `expected a record field such as :name` |
+| `{[string] number}` | `{[string]: number}` | `{[string]: number}` | `record type expects field/type pairs` ([#128](https://github.com/joshrotenberg/taro/issues/128)) |
+| `(\| number string)` | `(number \| string)` | `number \| string` | `local expects exactly one value` ([#128](https://github.com/joshrotenberg/taro/issues/128)) |
+| `(\| [number] nil)` | `({number} \| nil)` | `[number]?` | `local expects exactly one value`. `?` follows a type name, as in `number?` ([#108](https://github.com/joshrotenberg/taro/issues/108)) |
+| `(-> [number] string)` | `((number) -> string)` | `(number) -> string` | `invalid type form number` ([#128](https://github.com/joshrotenberg/taro/issues/128)) |
+| `(of Box number)` | `Box<number>` | `Box<number>` | `expected a Luau type name`. `<T>` only declares type parameters, as in `(type-alias Box<T> ...)` |
+| `(fn f [x: number] -> number x)` | `local function f(x: number): number` | `(fn f [x: number]: number ...)` | `invalid or unbound symbol :` |
+| `(:: n number)` | `(n :: number)` | `(n :: number)` | Calls `n`: `::` reads as the keyword `:` |
+| `(# xs)` | `(# xs)` | `#xs` | A hash function that returns `xs` |
+| `(. xs 1)` | `xs[1]` | `xs[1]` | Two values, `xs` and the array `[1]` |
+| `(.. "n=" (tostring n))` | `("n=" .. tostring(n))` | `` `n={n}` `` | `` ` `` is quasiquote; there is no string interpolation |
