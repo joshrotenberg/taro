@@ -22,6 +22,7 @@ Taro reports syntax and form errors as `file:line:column: message`, with byte co
 | `repl` | State shared by REPL entries; see [Command line](#command-line) |
 | `requires` | Names a module may use without binding them, such as `{ fs = "@lune/fs" }`: a module that uses `fs` starts with `local fs = require("@lune/fs")`. A table such as `{ module = "@taro/script", field = "sh!" }` binds one field of a module |
 | `macros` | Macro modules imported before the file's first form, such as `{ "@taro/task" }`; not passed on to the modules the file imports macros from |
+| `globals` | Globals the host provides beyond Luau's, such as `{ "game", "workspace" }`. Any other name that is not bound is a compile error; see [Names](#names) |
 
 ## Command line
 
@@ -285,7 +286,7 @@ A function passed to `map`, `filter`, `reduce`, `sort-by` and the others needs t
 | `(fn f [x] "Doubles x." (* x 2))` | A docstring: a string before other body forms, after the parameters and any return type |
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
 | `(var x value)` | Bind a mutable name. Only `var` names can be targets of `set` |
-| `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set, including a global's: `(set unknown.x 1)` writes a field of the global `unknown`, which strict `luau-analyze` reports as unknown |
+| `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set, including a global's: `(set _G.answer 42)`, `(set math.tau (* 2 math.pi))` |
 | `(tset t k v)`, `(tset t k1 k2 v)` | [Fennel](https://fennel-lang.org)'s name for `(set (. t k1 k2) v)` |
 | `(let [x 2 y (+ x 1)] (* x y))` | Sequential bindings in a new scope |
 | `(do expr ... last)` | Evaluate in order and return the final value |
@@ -381,6 +382,23 @@ A local name can contain `-`, `?` and `!`, which Luau identifiers cannot. In the
 | `(local my-value 1) (local my_value 2)` | `local __taro_6d792d76616c7565 = 1` |
 
 A name keeps an encoded form, `__taro_` and the hex of its bytes, when its readable name is written anywhere in the module, as `my_value` is in the last row, or when two names would share one, such as `a?` and `a-p`. So a readable name never refers to or hides a name the module writes, including a global. Names that start with `__taro_`, and the names `type` and `table`, are always encoded. Top-level names in the REPL are always encoded, since later entries can write any name. Only local names change: string keys such as `{:first-name n}` and fields such as `t.my-key` and `t.empty?` keep their text.
+
+A name must be bound before it is used, as a local, a parameter or a pattern name, or by an earlier entry in the REPL, unless it is one of these globals:
+
+| Globals | Where they come from |
+| --- | --- |
+| `_G`, `_VERSION`, `assert`, `error`, `gcinfo`, `getfenv`, `getmetatable`, `ipairs`, `newproxy`, `next`, `pairs`, `pcall`, `print`, `rawequal`, `rawget`, `rawlen`, `rawset`, `require`, `select`, `setfenv`, `setmetatable`, `tonumber`, `tostring`, `type`, `typeof`, `unpack`, `xpcall`, `bit32`, `buffer`, `coroutine`, `debug`, `math`, `os`, `string`, `table`, `utf8`, `vector` | Luau, as `luau-analyze` knows them |
+| `fs`, `process`, `net`, `serde`, `stdio`, `regex`, `datetime` | Lune, through the `requires` option that `taro` passes; see [Command line](#command-line) |
+| `lines` | `taro -i` |
+| Any name in the `globals` compiler option | The host, such as `game` on Roblox |
+
+Any other name is a compile error, with a hint where it is a form from another language:
+
+```text
+e.taro:1:2: unknown name defn; define a function with (fn name [params] ...)
+```
+
+Reach any other global through `_G`, as in `(set _G.answer 42)` and `(print _G.answer)`. A function that calls one defined after it needs a `var` declared first; see [Coming from Fennel, Clojure or Luau](#coming-from-fennel-clojure-or-luau).
 
 ## Destructuring
 
@@ -483,6 +501,7 @@ A function whose last parameter is `...` receives any further arguments. Annotat
 
 `_` can repeat among the parameters of a function and the bindings of `each`. A local named `type` or `table` compiles to an encoded Luau name, so generated pattern tests and rest patterns still reach the global functions.
 
+<!-- doctest: (local a 1) (local g print) -->
 | Taro | Luau | Values |
 | --- | --- | --- |
 | `(g a ...)` | `g(a, ...)` | All of them, as the last argument |
@@ -497,7 +516,7 @@ A call that is the last argument keeps every result, so `(g (select 2 ...))` pas
 
 ## Multiple values
 
-<!-- doctest: (var a 1) (var b 2) -->
+<!-- doctest: (var a 1) (var b 2) (local x 1) (local f print) (local g print) (fn divmod [m n] (values (// m n) (% m n))) -->
 | Taro | Luau |
 | --- | --- |
 | `(values a b)` in tail position | `return a, b` |
@@ -531,6 +550,7 @@ Declare several results with a type pack: `(fn divmod [a: number b: number] -> (
 
 ## Pattern matching
 
+<!-- doctest: (local shape {:kind :circle :r 1}) -->
 ```clojure
 (case shape
   {:kind :circle : r} (* 3 r r)
@@ -558,6 +578,7 @@ Declare several results with a type pack: `(fn divmod [a: number b: number] -> (
 
 A list pattern such as `(a b)` sees several values only when the subject is a call, `...` or `(values ...)`. Any other subject gives one value, as a call inside another form does, so `(case (do (g)) (a b) ...)` matches `a` against the first result of `(g)` and `b` against `nil`.
 
+<!-- doctest: (fn risky [n: number] n) (local n 1) -->
 ```clojure
 (case (pcall risky n)
   (true v) (.. "ok " v)
@@ -580,6 +601,7 @@ With an optional result type, such as `-> number?`, or none, a value that no cla
 
 An `or` whose alternatives bind no names compiles to one test, `(x == "a" or x == "b")`. When they bind names, which come from a different place in each alternative, the clause compiles to one `elseif` branch per alternative, each repeating the guards and body:
 
+<!-- doctest: (local result [:ok 1]) -->
 ```clojure
 (case result
   (where (or [:ok v] [:done v]) (> v 0)) v
@@ -589,11 +611,12 @@ An `or` whose alternatives bind no names compiles to one test, `(x == "a" or x =
 
 `case-try` runs a pipeline of steps. It matches a value against the first pattern; when it matches, the next form runs with the pattern's names bound and its value is matched against the next pattern, and so on. The form after the last pattern is the result:
 
+<!-- doctest: (local path "notes.txt") (fn parse [text: string] (text:split "\n")) -->
 ```clojure
-(case-try (io.open path)
-  f (f:read :a)
-  text (parse text)
-  (catch (nil err) (print err)))
+(case-try (pcall fs.readFile path)
+  (true text) (parse text)
+  lines (# lines)
+  (catch (false err) (print err)))
 ```
 
 The first value that fails to match is matched against the clauses of `(catch pattern body ...)`, which comes last; with no catch clause matching, the result is `nil`. Without `catch`, the result is the value that failed to match, as many values as the failed pattern looks at: one for `x`, two for `(true v)`. Fennel gives back all of them. `match-try` is `case-try` with `match` patterns, which compare against existing locals.
@@ -644,6 +667,7 @@ A generic function or type alias lists its type parameters in the name, separate
 
 Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type` after the parameter vector to declare a return type. Omitted annotations use Luau’s inference.
 
+<!-- doctest: (local x 1) -->
 | Taro type or expression | Generated Luau |
 | --- | --- |
 | `number?` | `number?` |
@@ -760,25 +784,25 @@ A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is 
 
 ## Coming from Fennel, Clojure or Luau
 
-Each row gives the Taro to write, the Luau it compiles to, the guess it replaces, and what the guess does. `taro check` reports many of the guesses that compile, as an unknown global or a call of a value that is not a function. A row with an issue goes when that issue is fixed; [Taro and Fennel](fennel.md) compares the two form by form.
+Each row gives the Taro to write, the Luau it compiles to, the guess it replaces, and what the guess does. `taro check` reports many of the guesses that compile, as a call of a value that is not a function. A row with an issue goes when that issue is fixed; [Taro and Fennel](fennel.md) compares the two form by form.
 
 ### From Clojure and Fennel
 
 <!-- doctest: (local xs [10 20]) (local person {:name "Ada"}) (local n 1) (local M {}) -->
 | Taro | Luau | Instead of | What the guess does |
 | --- | --- | --- | --- |
-| `(fn add [a b] (+ a b))` | `local function add(a, b)` | `(defn add [a b] ...)`, `(lambda [a b] ...)` | Calls a global named `defn`, which fails at runtime. So does any other unknown name that is a Luau identifier, such as `str`, `count`, `first`, `cond`, `loop` or Fennel's `global`, `partial` and `lshift`. An unknown name with `-`, `?` or `!`, such as `nil?`, is a compile error ([#126](https://github.com/joshrotenberg/taro/issues/126)) |
-| `(.. "n=" (tostring n))`, `(string.format "n=%d" n)` | `("n=" .. tostring(n))`, `string.format("n=%d", n)` | `(str "n=" n)` | Calls a global named `str` |
-| `(if (> n 0) :pos (< n 0) :neg :zero)` | `if (n > 0) then "pos" elseif (n < 0) then "neg" else "zero"` | `(cond ...)` | Calls a global named `cond` |
-| `(. xs 1)` | `xs[1]` | `(first xs)`, `(nth xs 0)` | Calls a global. Arrays start at 1 |
+| `(fn add [a b] (+ a b))` | `local function add(a, b)` | `(defn add [a b] ...)`, `(lambda [a b] ...)` | `unknown name defn; define a function with (fn name [params] ...)`. Any name that is not bound and not a global is a compile error; see [Names](#names) |
+| `(.. "n=" (tostring n))`, `(string.format "n=%d" n)` | `("n=" .. tostring(n))`, `string.format("n=%d", n)` | `(str "n=" n)` | `unknown name str; join strings with (.. a (tostring b))` |
+| `(if (> n 0) :pos (< n 0) :neg :zero)` | `if (n > 0) then "pos" elseif (n < 0) then "neg" else "zero"` | `(cond ...)` | `unknown name cond; test several conditions with (if a x b y z)` |
+| `(. xs 1)` | `xs[1]` | `(first xs)`, `(nth xs 0)` | `unknown name first; index with (. xs 1); arrays start at 1` |
 | `person.name`, `(. person :name)` | `person.name` | `(:name person)` | Calls the string `"name"`: `attempt to call a string value` |
 | `{:a 1 :b 2}` | `{a = 1, b = 2}` | `{:a 1, :b 2}` | `,` is unquote, not whitespace: `unquote must be inside a quasiquote` |
 | `{:a true :b true}` | `{a = true, b = true}` | `#{:a :b}` | There is no set literal: `#` makes a hash function, here one that returns `{:a :b}` |
 | `#(+ $ 1)` | `function(__taro_arg1)` | `#(+ % 1)` | `invalid or unbound symbol %`. A hash function's arguments are `$`, `$1` to `$9` and `$...` |
 | `(fn f [a ...] [...])` | `local function f(a, ...)` | `(fn f [a & rest] ...)` | `expected a binding name`. `&` belongs to destructuring patterns, such as `(let [[a & rest] xs] ...)` |
 | `(each [_ x (ipairs xs)] (print x))` | `for _, x in ipairs(xs) do` | `(each [x xs] ...)` | Over a plain table, `each` binds the key first, so `x` is each index |
-| `(set _G.answer 42)` | `_G.answer = 42` | `(global answer 42)` | Calls a global named `global` |
-| `(bit32.lshift 1 2)` | `bit32.lshift(1, 2)` | `(lshift 1 2)`, `(band a b)` | Calls a global named `lshift` |
+| `(set _G.answer 42)` | `_G.answer = 42` | `(global answer 42)` | `unknown name global; set a global with (set _G.name value)` |
+| `(bit32.lshift 1 2)` | `bit32.lshift(1, 2)` | `(lshift 1 2)`, `(band a b)` | `unknown name lshift; use bit32.lshift` |
 | `(fn M.my_name [] 1)`, `(set M.my-name (fn [] 1))` | `function M.my_name()`, `M["my-name"] = (function()` | `(fn M.my-name [] ...)` | `function field names must be Luau identifiers` ([#107](https://github.com/joshrotenberg/taro/issues/107)) |
 | `(var f: (-> [number] number) (:: nil any))` | `local f: ((number) -> number) = (nil :: any)` | `(var f)`, `(var f: T)` for a function defined later | `var expects a name and a value`, or `var expects exactly one value` with a type. Set `f` once the function exists ([#123](https://github.com/joshrotenberg/taro/issues/123)) |
 

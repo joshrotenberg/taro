@@ -24,8 +24,38 @@ export type Options = {
 	-- Macro modules the file imports before its first form, as (import-macros :path) does.
 	-- Modules the file reaches through import-macros do not import them.
 	macros: {string}?,
+	-- Globals the host provides beyond Luau's, such as game on Roblox. A module may use these
+	-- and Luau's globals without binding them; any other unbound name is a compile error.
+	globals: {string}?,
 }
 export type Required = string | { module: string, field: string }
+-- The globals that every Luau host provides, as luau-analyze knows them.
+local luauGlobals: {[string]: boolean} = {}
+for _, name in {
+	"_G", "_VERSION", "assert", "error", "gcinfo", "getfenv", "getmetatable", "ipairs", "newproxy",
+	"next", "pairs", "pcall", "print", "rawequal", "rawget", "rawlen", "rawset", "require", "select",
+	"setfenv", "setmetatable", "tonumber", "tostring", "type", "typeof", "unpack", "xpcall",
+	"bit32", "buffer", "coroutine", "debug", "math", "os", "string", "table", "utf8", "vector",
+} do
+	luauGlobals[name] = true
+end
+-- What to write instead of a form from another Lisp, for an unknown name that is one.
+local unknownHints: {[string]: string} = {
+	defn = "define a function with (fn name [params] ...)",
+	def = "bind a name with (local name value)",
+	lambda = "write (fn [params] ...)",
+	["λ"] = "write (fn [params] ...)",
+	str = "join strings with (.. a (tostring b))",
+	global = "set a global with (set _G.name value)",
+	count = "take a length with (# xs)",
+	cond = "test several conditions with (if a x b y z)",
+	first = "index with (. xs 1); arrays start at 1",
+	nth = "index with (. xs i); arrays start at 1",
+	doseq = "loop with (each [_ x (ipairs xs)] ...)",
+}
+for _, name in { "lshift", "rshift", "band", "bor", "bxor", "bnot" } do
+	unknownHints[name] = "use bit32." .. name
+end
 -- Where a statement's value goes: false discards it, true returns it, and a string names the
 -- local to assign it to, for a statement form hoisted out of an expression.
 type Tail = boolean | string
@@ -246,6 +276,10 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 	local repl = options and options.repl
 	local requires: {[string]: Required} = options and options.requires or {}
+	local globals: {[string]: boolean} = table.clone(luauGlobals)
+	for _, name in options and options.globals or {} do
+		globals[name] = true
+	end
 	-- The names of `requires` that the module uses without binding them.
 	local required: {[string]: boolean} = {}
 	-- Macros visible in this file: defined here or imported.
@@ -404,7 +438,11 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 		local first, rest = name:match("^([^.]+)(.*)$")
 		local free = first ~= nil and not env[first] and requires[first] ~= nil
-		if not first or not rest or not (env[first] or free or (isIdentifier(first) and first:sub(1, 7) ~= "__taro_")) then
+		if not first or not rest or not (env[first] or free or globals[first]) then
+			if first and first:match("^[A-Za-z_\128-\255][A-Za-z_0-9?!%-\128-\255]*$") then
+				local hint = unknownHints[first]
+				return fail(node, "unknown name " .. first .. (if hint then "; " .. hint else ""))
+			end
 			return fail(node, "invalid or unbound symbol " .. name)
 		end
 		if env[first] then

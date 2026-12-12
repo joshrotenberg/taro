@@ -19,7 +19,6 @@ Each row is a guess that fails, or fails confusingly, today. Remove a row when t
 
 | Guess | What happens | Write instead | Issue |
 | --- | --- | --- | --- |
-| `defn`, `lambda`, `str` | Compiles as a global, then fails at runtime: `attempt to call a nil value` | `fn`, `#(+ $ 1)`, `..` with `tostring` | [#126](https://github.com/joshrotenberg/taro/issues/126) |
 | `{number}`, `number \| string`, `(number) -> string`, `Box<number>` | Compile error | `[number]`, `(\| number string)`, `(-> [number] string)`, `(of Box number)` | [#128](https://github.com/joshrotenberg/taro/issues/128) |
 | `[T]?`, `{...}?` | Compile error that does not name the type | `(\| [T] nil)` | [#108](https://github.com/joshrotenberg/taro/issues/108) |
 | `(fn M.my-name [] ...)` | `function field names must be Luau identifiers` | `(fn M.my_name [] ...)` | [#107](https://github.com/joshrotenberg/taro/issues/107) |
