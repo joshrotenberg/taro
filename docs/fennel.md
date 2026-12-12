@@ -1,6 +1,6 @@
 # Taro and Fennel
 
-Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core forms, and targets typed [Luau](https://luau.org) instead of [Lua](https://www.lua.org). This page compares Taro with [Fennel 1.6](https://fennel-lang.org/reference), form by form.
+Taro borrows [Fennel](https://fennel-lang.org)'s syntax and most of its core forms, and targets typed [Luau](https://luau.org) instead of [Lua](https://www.lua.org). This page compares Taro with [Fennel 1.6](https://fennel-lang.org/reference), form by form. [Coming from Fennel, Clojure or Luau](reference.md#coming-from-fennel-clojure-or-luau) lists the Fennel habits that compile to something else in Taro.
 
 | Status | Meaning |
 | --- | --- |
