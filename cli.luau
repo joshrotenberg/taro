@@ -343,6 +343,7 @@ local loaded: {[string]: any} = {}
 local loading: {[string]: boolean} = {}
 local maps: {[string]: any} = {}
 local loadFile: (string, boolean?) -> (...any) -> ...any
+
 local function requireFrom(from: string): (string) -> any
 	return function(required: string): any
 		local path: string?
@@ -369,6 +370,31 @@ local function requireFrom(from: string): (string) -> any
 		return loaded[path]
 	end
 end
+-- The pcall and xpcall that loaded code sees: a string error they catch names the .taro line,
+-- as an uncaught error does, in place of the line of the generated Luau.
+local function located(message: any): any
+	return if type(message) == "string" then locateError(message, maps) else message
+end
+local function locatingPcall(f: (...any) -> ...any, ...: any): ...any
+	local results = table.pack(pcall(f, ...))
+	if not results[1] then
+		results[2] = located(results[2])
+	end
+	return table.unpack(results, 1, results.n)
+end
+local function locatingXpcall(f: (...any) -> ...any, handler: (any) -> ...any, ...: any): ...any
+	return xpcall(f, function(message: any): ...any
+		return handler(located(message))
+	end, ...)
+end
+-- The globals of loaded code, starting from `environment`.
+local function runtimeGlobals(environment: {[string]: any}, from: string): {[string]: any}
+	environment.require = requireFrom(from)
+	environment.pcall = locatingPcall
+	environment.xpcall = locatingXpcall
+	return environment
+end
+
 -- The globals that -i gives the program: `lines`, the lines of standard input.
 local function inputGlobals(): {[string]: any}
 	local lines: {string} = {}
@@ -394,8 +420,7 @@ loadFile = function(path: string, script: boolean?): (...any) -> ...any
 	else
 		code = fs.readFile(path)
 	end
-	local environment: {[string]: any} = if script then inputGlobals() else {}
-	environment.require = requireFrom(path)
+	local environment = runtimeGlobals(if script then inputGlobals() else {}, path)
 	return luau.load(code, { debugName = path, environment = environment })
 end
 
@@ -509,9 +534,7 @@ if command == "eval" or command == "stdin" then
 		return taro.compileWithMap(source, name, { native = native, readModule = readModule, requires = luneLibraries })
 	end)
 	maps[name] = map
-	local environment = inputGlobals()
-	environment.require = requireFrom(name)
-	local chunk = luau.load(code, { debugName = name, environment = environment })
+	local chunk = luau.load(code, { debugName = name, environment = runtimeGlobals(inputGlobals(), name) })
 	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
 	if not results[1] then
 		exitWith(locateError(tostring(results[2]), maps), 1)

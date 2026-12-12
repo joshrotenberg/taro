@@ -60,7 +60,7 @@ A file can start with a `#!` line, which the compiler and the formatter skip, so
 
 After `chmod +x hello`, `./hello a b` prints `hello a b`. Script arguments arrive in `...`; Lune's `process.args` holds `taro`'s own arguments, starting with the script's path.
 
-Running a file loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1.
+Running a file loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1. An error message that the program catches with `pcall` or `xpcall` names that line too, such as `main.taro:4:14: attempt to concatenate string with nil`, under `taro file.taro`, `-e`, `test` and `task`; an error value that is not a string is passed on unchanged. Code that `build` writes runs without the `.taro` positions, so there its messages hold lines of the generated Luau.
 
 Lune's libraries `fs`, `process`, `net`, `serde`, `stdio`, `regex` and `datetime` need no `require`. A module that uses one of these names without binding it starts with the require, such as `local fs = require("@lune/fs")`, in every command, so `check` types the calls and `build` output runs in Lune. A local or parameter of the same name takes precedence:
 
