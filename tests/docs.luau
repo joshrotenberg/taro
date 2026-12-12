@@ -5,7 +5,8 @@
 --   * in a table whose header reads "Taro ... | ... Luau", each row's Taro compiles, as a
 --     program or as a type, and its output contains the row's Luau. In expected Luau,
 --     " ... " stands for any text. One Taro example can list several Luau examples.
--- A line `<!-- doctest: forms -->` before a table puts `forms` before each of its rows.
+-- A line `<!-- doctest: forms -->` before a table puts `forms` before each of its rows, and
+-- before a ```taro or ```clojure block puts them before the block, for the names it uses.
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 local taro = require("../src/taro")
@@ -23,19 +24,24 @@ local function readModule(required: string): (string, string)
 	return fs.readFile("lib/" .. name .. ".taro"), required
 end
 
+-- Examples run under Lune, as cli.luau runs them, so Lune's libraries need no require.
+local luneLibraries: {[string]: taro.Required} = {}
+for _, name in { "fs", "process", "net", "serde", "stdio", "regex", "datetime" } do
+	luneLibraries[name] = "@lune/" .. name
+end
 -- A block whose first line is `; tasks.taro` compiles as cli.luau compiles a tasks.taro file.
-local taskRequires: {[string]: taro.Required} = {
-	["task-root"] = { module = "@taro/task", field = "task-root" },
-}
+local taskRequires: {[string]: taro.Required} = table.clone(luneLibraries)
+taskRequires["task-root"] = { module = "@taro/task", field = "task-root" }
 for _, name in { "sh", "sh!", "parse-args" } do
 	taskRequires[name] = { module = "@taro/script", field = name }
 end
 
-local function compile(source: string): (boolean, string)
+-- `context` comes from a `<!-- doctest: forms -->` line and goes before the source.
+local function compile(source: string, context: string?): (boolean, string)
 	local tasks = source:match("^; tasks%.taro\n") ~= nil
-	local ok, result = pcall(taro.compile, source, "doc.taro", {
+	local ok, result = pcall(taro.compile, (context or "") .. source, "doc.taro", {
 		readModule = readModule,
-		requires = if tasks then taskRequires else nil,
+		requires = if tasks then taskRequires else luneLibraries,
 		macros = if tasks then { "@taro/task" } else nil,
 	})
 	return ok, tostring(result)
@@ -184,7 +190,8 @@ for _, file in files do
 			local where = ("%s:%d"):format(file, start)
 			if fence == "taro" or fence == "clojure" then
 				checked += 1
-				local ok, output = compile(code)
+				local ok, output = compile(code, context)
+				context = ""
 				if not ok then
 					fail(where, "example does not compile: " .. output)
 				end

@@ -626,6 +626,13 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, "before\n"))
         self.assertEqual(result.stderr, f"{main.as_posix()}:3:1: boom\n")
 
+        # A name that is not bound is a compile error, so the program does not start (#126).
+        main.write_text("(print :before)\n(defn add [a b] (+ a b))\n(print (add 1 2))\n")
+        result = run("lune", "run", "cli.luau", "run", main, check=False)
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(result.stderr,
+                         f"{main.as_posix()}:2:2: unknown name defn; define a function with (fn name [params] ...)\n")
+
         main.write_text("(local lib (require :./missing))\n")
         result = run("lune", "run", "cli.luau", "run", main, check=False)
         self.assertEqual(result.returncode, 1)

@@ -136,6 +136,8 @@ end
 if (command ~= "repl" and command ~= "test" and command ~= "tasks" and not given) or (command == "build" and not output) then
 	exitWith(usage, 2)
 end
+-- The names that -i gives the program, which it uses without binding them.
+local inputNames: {string}? = if readLines then { "lines" } else nil
 
 -- Resolves "." and ".." segments, keeping leading ".." of a relative path.
 local function normalize(path: string): string
@@ -307,6 +309,7 @@ local function compile(path: string): (string, any)
 		readModule = readModule,
 		requires = if tasks then taskRequires else luneLibraries,
 		macros = if tasks then { "@taro/task" } else nil,
+		globals = inputNames,
 	})
 end
 
@@ -531,7 +534,12 @@ if command == "eval" or command == "stdin" then
 	local name = if command == "eval" then "-e" else "stdin"
 	local source = if command == "stdin" or given == "-" then stdio.readToEnd() else given :: string
 	local code, map = attempt(function()
-		return taro.compileWithMap(source, name, { native = native, readModule = readModule, requires = luneLibraries })
+		return taro.compileWithMap(source, name, {
+			native = native,
+			readModule = readModule,
+			requires = luneLibraries,
+			globals = inputNames,
+		})
 	end)
 	maps[name] = map
 	local chunk = luau.load(code, { debugName = name, environment = runtimeGlobals(inputGlobals(), name) })

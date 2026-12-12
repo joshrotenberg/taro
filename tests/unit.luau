@@ -84,8 +84,9 @@ check("(local n (let [t []] (for [i 1 3] (table.insert t i)) (# t))) n", 3)
 check("(var x 0) ((fn [] (set x 7))) x", 7)
 check("(# [(while false 1)])", 0)
 -- Modules
+-- In these examples, the globals f, g and h stand for any function, and x and y for any value.
 local function emits(source, expected)
-	local code = taro.compile(source, "case.taro")
+	local code = taro.compile(source, "case.taro", { globals = { "f", "g", "h", "x", "y" } })
 	assert(code:find(expected, 1, true), ("%s: expected %s in\n%s"):format(source, expected, code))
 end
 emits("(export-type Point {:x number :y number})", "export type Point = {x: number, y: number}")
@@ -97,8 +98,16 @@ check("(fn pair<A,B> [a: A b: B] -> (values A B) (values a b)) (local (x y) (pai
 -- Luau refines x through type(x) == "string".
 emits('(fn f [x: (| string number)] (if (= (type x) "string") (# x) x))', 'if (type(x) == "string")')
 emits("(local t [1]) (print (+ (# t) (math.abs -1)))", "((# t) + math.abs((-1)))")
--- A field of any table can be set, including a global's.
-emits("(set unknown.x 1) (set _G.name 2)", "unknown.x = 1\n_G.name = 2")
+-- A field of any table can be set, including a global's through _G.
+emits("(set _G.name 2) (set math.x 1)", "_G.name = 2\nmath.x = 1")
+-- A name that is neither bound, a Luau global, nor a global the options name is an error.
+rejects("(set unknown.x 1)", "case.taro:1:6: unknown name unknown")
+rejects("(defn add [a b] (+ a b))", "case.taro:1:2: unknown name defn; define a function with (fn name [params] ...)")
+rejects("(print (str 1))", "case.taro:1:9: unknown name str; join strings with (.. a (tostring b))")
+rejects("(print (nil? 1))", "case.taro:1:9: unknown name nil?")
+rejects("(print (foo:bar))", "case.taro:1:9: unknown name foo")
+rejects("(fn f [] (g)) (fn g [] 1)", "case.taro:1:11: unknown name g")
+assert(taro.compile("(print game.PlaceId)", "case.taro", { globals = { "game" } }):find("print(game.PlaceId)", 1, true))
 emits("(local geo (require :./geo))", 'local geo = require("./geo")')
 emits("(local geo (require :./geo)) (local p: geo.Point {:x 1})", "local p: geo.Point =")
 emits("(local geo (require :./geo)) (local b: (of geo.Box number) {})", "local b: geo.Box<number> =")
@@ -116,7 +125,7 @@ check("(macro with-it [v ...] `(let [,(sym :it) ,v] ,@...)) (with-it 4 (* it it)
 check("(macro first [{:items [a]}] a) (first [7 8])", 7)
 check("(macro count [...] (select \"#\" ...)) (count a b c)", 3)
 check("(macro kind [x] (if (sym? x) :sym (list? x) :list (vector? x) :vector (map? x) :map :other)) (.. (kind a) (kind (b)) (kind [c]) (kind {}) (kind 1))", "symlistvectormapother")
-check("(macro q [] `[1 \"s\" :k [nested]]) (# (q))", 4)
+check("(local nested 1) (macro q [] `[1 \"s\" :k [nested]]) (# (q))", 4)
 check("(macro dbg [x] `(.. ,(tostring x.value) \"=\" ,x)) (local v 3) (dbg v)", "v=3")
 check("(macro gen [] `(let [a# 1 b# 2] (+ a# b#))) (+ (gen) (gen))", 6)
 check("(macro twice [v] (let [n (gensym :it)] `(let [,n ,v] (+ ,n ,n)))) (local it 5) (+ (twice 2) it)", 9)
@@ -412,7 +421,7 @@ check("(tostring (pick-values 0 5))", "nil")
 check("(var n 0) (fn f [] (set n (+ n 1))) (pick-values 0 (f)) (pick-values 3 (f)) n", 2)
 check("(. (collect [_ x (ipairs [:a])] (pick-values 2 (values x 1 2))) :a)", 1)
 emits(three .. "(fn g [] (pick-values 1 (f)))", "return (f())")
-emits(three .. "(g (pick-values 1 (f)))", "g((f()))")
+emits(three .. "(print (pick-values 1 (f)))", "print((f()))")
 rejects("(pick-values -1 (f))", "pick-values expects a non-negative integer literal and an expression")
 rejects("(pick-values n (f))", "pick-values expects a non-negative integer literal and an expression")
 rejects("(pick-values 1.5 (f))", "pick-values expects a non-negative integer literal and an expression")
@@ -775,7 +784,8 @@ check("(local t {:empty? #(= nil (next $))}) (t.empty? {})", true)
 emits("(case [1] [head-item] head-item)", "local head_item = ")
 -- A readable name that the module writes, or that two names share, keeps the encoded form.
 emits("(local my-value 1) (local my_value 2)", "local __taro_6d792d76616c7565 = 1\nlocal my_value = 2")
-emits("(local my-print 1) (my_print my-print)", "local __taro_6d792d7072696e74 = 1")
+assert(taro.compile("(local my-print 1) (my_print my-print)", "case.taro", { globals = { "my_print" } })
+	:find("local __taro_6d792d7072696e74 = 1", 1, true))
 emits("(local x {}) (print x.my_key) (local my-key 2)", "local my_key = 2")
 emits("(local a? 1) (local a-p 2)", "local __taro_613f = 1\nlocal __taro_612d70 = 2")
 emits("(local __taro-x 1)", "local __taro_5f5f7461726f2d78 = 1")
@@ -1013,7 +1023,8 @@ do
 		code = taro.compile(source, "case.taro", options)
 		assert(not code:find("require", 1, true), code)
 	end
-	assert(not taro.compile("(fs.x)", "case.taro"):find("require", 1, true))
+	-- Without the option, fs is an unknown name.
+	rejects("(fs.x)", "case.taro:1:2: unknown name fs")
 	-- A table names a field of a module, and the name need not be a Luau identifier.
 	options = { requires = { fs = "@lune/fs", ["sh!"] = { module = "@taro/script", field = "sh!" } } }
 	code = taro.compile('(sh! "ls")', "case.taro", options)
