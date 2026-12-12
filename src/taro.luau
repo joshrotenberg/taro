@@ -684,7 +684,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	end
 
 	-- `header` is "function", "local function f" or "function t.f"; a method header binds self.
-	local function fn(node: Node, env: Env, header: string, generics: string, named: boolean, method: boolean): string
+	local function fn(node: Node, env: Env, header: string, generics: string, named: boolean, method: boolean,
+		explicitSelf: boolean?): string
 		local items = node.items
 		local native = token(items[2], "@native")
 		local index = if native then 3 else 2
@@ -704,6 +705,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			scope.self = { target = "self", mutable = false }
 		end
 		local names: {string}, seen: {[string]: boolean}, prelude: {string} = {}, {}, {}
+		if explicitSelf then
+			table.insert(names, "self")
+		end
 		local i = 1
 		while i <= #params.items do
 			local param, annotation, nextIndex = bindingEntry(params.items, i)
@@ -2208,22 +2212,28 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	-- Declare (fn name ...), (fn t.name ...) or (fn t:name ...) in the current block.
 	local function fnStatement(node: Node, declared: Node, env: Env): (string, string)
 		local id, generics = declarationName(declared)
-		local owner, separator, field = id.value:match("^(.+)([.:])([^.:]+)$")
-		if not owner or not separator or not field then
+		local owner, separator, key = id.value:match("^(.+)([.:])([^.:]+)$")
+		if not owner or not separator or not key then
 			local name = bind(id, env, false)
 			local header = if isField(name) then "function " .. name else "local function " .. name
 			return fn(node, env, header, generics, true, false), name
 		end
+		if not key:match("^[A-Za-z_][A-Za-z_0-9%-?!]*$") then
+			fail(declared, "invalid field in " .. id.value)
+		end
 		local base = symbol(rename(id, owner), env)
-		local valid = isIdentifier(field)
+		local method = separator == ":"
+		local valid = isIdentifier(key)
 		for _, segment in base:split(".") do
 			valid = valid and isIdentifier(segment)
 		end
-		if not valid then
-			fail(declared, "function field names must be Luau identifiers")
+		if valid then
+			return fn(node, env, "function " .. base .. separator .. key, generics, true, method), base .. "." .. key
 		end
-		local header = "function " .. base .. separator .. field
-		return fn(node, env, header, generics, true, separator == ":"), base .. "." .. field
+		-- Luau's function statement takes only identifiers, so `t["my-name"] = function` keeps the
+		-- name as written, as (set t.my-name (fn ...)) does. A method gets `self` written out.
+		local target = field(base, key)
+		return fn(node, env, target .. " = function", generics, true, method, method), target
 	end
 
 	-- Compile one form in a block. In tail position the code returns the form's value.

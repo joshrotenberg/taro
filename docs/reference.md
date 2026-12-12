@@ -319,7 +319,7 @@ A function passed to `map`, `filter`, `reduce`, `sort-by` and the others needs t
 | `(table.concat xs ", ")` | Call a Luau function |
 | `(s:upper)`, `(: s :upper)` | Method call |
 | `(: obj name x)`, `(: obj :my-method)` | Method call by a computed or non-identifier name: `obj[name](obj, x)`, with `obj` evaluated once. Strict Luau types such a call only on tables whose type allows the key |
-| `(fn M.add [a b] ...)`, `(fn M:get [] self.n)` | Define a table field or method (`self` is implicit) |
+| `(fn M.add [a b] ...)`, `(fn M:get [] self.n)` | Define a table field or method (`self` is implicit). A name that is not a Luau identifier keeps its text: `(fn M.starts-with? ...)` compiles to `M["starts-with?"] = function(...)`; call it as `(M.starts-with? s p)`, or a method as `(: M :add! 1)` |
 | `(-> x (f a) g)` | Insert the previous result as the first argument, giving `(g (f x a))` |
 | `(->> x (f a) g)` | Insert the previous result as the last argument, giving `(g (f a x))` |
 | `(-?> x (. :a) (. :b))`, `(-?>> ...)` | Like `->` and `->>`, but stop with `nil` when a step gives `nil`. Each result is saved and tested, so Luau narrows it to a non-nil type |
@@ -821,7 +821,6 @@ Each row gives the Taro to write, the Luau it compiles to, the guess it replaces
 | `(each [_ x (ipairs xs)] (print x))` | `for _, x in ipairs(xs) do` | `(each [x xs] ...)` | Over a plain table, `each` binds the key first, so `x` is each index |
 | `(set _G.answer 42)` | `_G.answer = 42` | `(global answer 42)` | `unknown name global; set a global with (set _G.name value)` |
 | `(bit32.lshift 1 2)` | `bit32.lshift(1, 2)` | `(lshift 1 2)`, `(band a b)` | `unknown name lshift; use bit32.lshift` |
-| `(fn M.my_name [] 1)`, `(set M.my-name (fn [] 1))` | `function M.my_name()`, `M["my-name"] = (function()` | `(fn M.my-name [] ...)` | `function field names must be Luau identifiers` ([#107](https://github.com/joshrotenberg/taro/issues/107)) |
 | `(var f: (-> [number] number) (:: nil any))` | `local f: ((number) -> number) = (nil :: any)` | `(var f)`, `(var f: T)` for a function defined later | `var expects a name and a value`, or `var expects exactly one value` with a type. Set `f` once the function exists ([#123](https://github.com/joshrotenberg/taro/issues/123)) |
 
 `=` compares tables by identity, as in Fennel and Luau, so `(= [1] [1])` is `false`.
