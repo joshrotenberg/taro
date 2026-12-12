@@ -1,6 +1,15 @@
-; Helpers for scripts. Require them with (local {: sh : sh! : parse-args} (require :@taro/script)).
+; Helpers for scripts. Require them with (local {: sh : sh! : parse-args : set-echo} (require :@taro/script)).
 
 (local process (require :@lune/process))
+(local stdio (require :@lune/stdio))
+
+; Whether sh! shows each command before running it. `taro task` turns this on.
+(local state: {:echo boolean} {:echo false})
+
+(fn set-echo [on: boolean]
+  "Sets whether sh! writes each command to standard error, as $ program args, before running
+it. `taro task` turns this on unless given --quiet."
+  (set state.echo on))
 
 ; What sh and sh! take after the program's arguments: the directory to run in, environment
 ; variables to add, and text for the program's standard input (not on Windows).
@@ -33,6 +42,8 @@
   ; Lune 0.10's process.exec gives a program no input from :stdin on Windows.
   (when (and options.stdin (= process.os "windows"))
     (error (.. name ": :stdin is not supported on Windows") 3))
+  (when (and forward state.echo)
+    (stdio.ewrite (.. "$ " (shown program args) "\n")))
   (local stream (if forward "forward" "default"))
   (local exec-options: process.ExecOptions
     {:cwd options.cwd :env options.env :stdio {:stdin options.stdin :stdout stream :stderr stream}})
@@ -119,4 +130,4 @@ c. -- ends the options."
     (set i (+ i 1)))
   {: opts :args positional})
 
-{: sh : sh! : parse-args}
+{: sh : sh! : parse-args : set-echo}
