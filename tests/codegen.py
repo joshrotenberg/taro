@@ -473,6 +473,16 @@ class CodegenTests(unittest.TestCase):
              'op: string & ~"="',
              node + "  (when (~= op :=)\n    (local next: Node {:kind :bin : op :left lhs :right lhs})\n"
              "    (set lhs next))\n  lhs)\nparse\n"),
+            ('(fn f [s: {[string] any}] -> any\n  (if (= (type s.e) "table") (. s.e 1) nil))\n(print (f {:e [1]}))\n',
+             "Cannot add indexer to table 'table'",
+             '(fn f [s: {[string] any}] -> any\n  (local e s.e)\n  (if (= (type e) "table") (. e 1) nil))\n'
+             '(fn g [s: {[string] any}] -> any\n  (if (= (type s.e) "table") (. (:: s.e [any]) 1) nil))\n'
+             '(print (f {:e [1]}) (g {:e [1]}))\n'),
+            ('(local c (require :@taro/core))\n(fn f [s: {[string] any}] -> [string]\n'
+             '  (if (= (type s.e) "table") (c.map tostring s.e) []))\n(print (# (f {:e [1]})))\n',
+             "Expected this to be '{unknown}', but got 'table'",
+             '(local c (require :@taro/core))\n(fn f [s: {[string] any}] -> [string]\n'
+             '  (local e s.e)\n  (if (= (type e) "table") (c.map tostring e) []))\n(print (# (f {:e [1]})))\n'),
             (stack + "(local s: (of Stack number) (Stack.new))\n(table.insert s.items 1)\ns\n",
              "'Stack<unknown>'",
              stack + "(local s (:: (Stack.new) (of Stack number)))\n(table.insert s.items 1)\ns\n"),
