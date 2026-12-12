@@ -434,6 +434,7 @@ class CodegenTests(unittest.TestCase):
                 '(fn parse [op: string] -> Node\n  (var lhs: Node {:kind :num :value 1})\n')
         stack = ('(export-type Stack<T> {:items [T]})\n(local Stack {})\n'
                  '(fn Stack.new<T> [] -> (of Stack T) {:items []})\n')
+        optional = "(type-alias T {:a number :b (| string nil)})\n"
         rows = [
             ('(fn f [x: string] (case x :a "one" _ nil))\n(f :a)\n',
              "Expected this to be 'string', but got 'nil'",
@@ -483,6 +484,10 @@ class CodegenTests(unittest.TestCase):
              "Expected this to be '{unknown}', but got 'table'",
              '(local c (require :@taro/core))\n(fn f [s: {[string] any}] -> [string]\n'
              '  (local e s.e)\n  (if (= (type e) "table") (c.map tostring e) []))\n(print (# (f {:e [1]})))\n'),
+            (optional + "(local t {:a 1})\n(local xs: [T] [t])\n(print (# xs))\n",
+             "Expected this to be 'T', but got 't'",
+             optional + "(local t: T {:a 1})\n(local u {:a 1 :b (:: nil (| string nil))})\n"
+             "(local xs: [T] [t u {:a 1}])\n(print (# xs))\n"),
             (stack + "(local s: (of Stack number) (Stack.new))\n(table.insert s.items 1)\ns\n",
              "'Stack<unknown>'",
              stack + "(local s (:: (Stack.new) (of Stack number)))\n(table.insert s.items 1)\ns\n"),
