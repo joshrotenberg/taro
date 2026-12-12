@@ -167,7 +167,7 @@ for _, path in programs do
 	end
 end
 
-for _, doc in { "README.md", "docs/reference.md", "docs/fennel.md" } do
+for _, doc in { "README.md", "docs/reference.md", "docs/fennel.md", "AGENTS.md" } do
 	local n = 0
 	for code in fs.readFile(doc):gmatch("```taro\n(.-)```") do
 		n += 1

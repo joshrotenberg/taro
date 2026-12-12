@@ -34,7 +34,7 @@ git config core.hooksPath .githooks
 | `tests/unit.luau` | Runtime results and compile errors, run with `luau` |
 | `tests/codegen.py` | Strict [`luau-analyze`](https://github.com/luau-lang/luau), `--codegen` runs and native assembly checks |
 | `tests/format.luau` | Formatter cases, and checks that examples are formatted, run with `lune` |
-| `tests/docs.luau` | Examples in `docs/reference.md`, `docs/fennel.md` and `README.md`, run with `lune` |
+| `tests/docs.luau` | Examples in `docs/reference.md`, `docs/fennel.md`, `README.md` and `AGENTS.md`, run with `lune` |
 | `tests/lib/` | Tests of the libraries in `lib/`, run with `taro test` and checked with `taro check` |
 | `scripts/test.sh` | Runs every check that CI runs |
 | `tasks.taro` | Development tasks for `taro task`: each check, formatting, and building the executable |
@@ -43,6 +43,7 @@ git config core.hooksPath .githooks
 | `docs/reference.md` | Language reference |
 | `docs/fennel.md` | Form-by-form comparison with [Fennel](https://fennel-lang.org) |
 | `docs/roadmap.md` | Planned phases and the issues for each |
+| `AGENTS.md` | Instructions for coding agents: the loop, wrong first guesses, rules for this repository. `CLAUDE.md` imports it |
 | `bench/` | Taro and Fennel benchmarks, run with `python3 bench/run.py` |
 | `editors/vscode/` | [VS Code](https://code.visualstudio.com) extension: [TextMate grammar](https://macromates.com/manual/en/language_grammars), language configuration, formatting provider and their tests |
 
@@ -54,6 +55,8 @@ git config core.hooksPath .githooks
 - Document new forms in `docs/reference.md`, and in `docs/fennel.md` when Fennel has a counterpart. `tests/docs.luau` checks that each ` ```taro ` or ` ```clojure ` block compiles, that a ` ```luau ` block after one appears in its output, and that each row of a table headed `Taro | Luau` compiles to output containing its Luau, where ` ... ` matches any text. A `<!-- doctest: forms -->` line before a table adds `forms` before each row, for names the rows need.
 - Format changed `.taro` files with `lune run cli.luau fmt <paths...>`. `tests/format.luau` fails on an unformatted file under `examples/`, `bench/`, `lib/` or `tests/lib/`, or an unformatted `tasks.taro`.
 - Generated code must pass `luau-analyze` in `--!strict` mode.
+- CI runs on Linux, macOS and Windows. Write test fixtures and test input with `\n` line endings: Python's text mode writes `\r\n` on Windows, which `fmt --check` reports.
+- When a change fixes an issue listed under "Wrong first guesses" in `AGENTS.md`, remove its row.
 - Update `docs/reference.md`. Do not edit `CHANGELOG.md`; release-please writes it from PR titles.
 - Title the PR and write each commit as a Conventional Commit; see [Commit messages](#commit-messages). Put a line such as "Closes #123" in the PR body.
 - `./scripts/test.sh` must pass. CI runs the same script.
