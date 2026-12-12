@@ -2,7 +2,7 @@
   "name": "taro",
   "displayName": "Taro",
   "description": "Syntax highlighting and formatting for Taro, a Lisp that compiles to Luau",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "joshrotenberg",
   "license": "MIT",
   "private": true,
