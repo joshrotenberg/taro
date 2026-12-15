@@ -765,7 +765,7 @@ end
 | `(import-macros c :./file)` | Bind the file's macros to `c`: `(c.unless ...)` expands `unless`, and `unless` alone stays free |
 | `(import-macros {: a} :./x c :./y)` | Several binding and path pairs |
 
-A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is `"list"`, `"vector"`, `"map"`, `"symbol"`, `"string"` or `"number"`. Lists, vectors and tables keep their elements in `items`, so destructure with `(macro m [{:items [a b]}] ...)`. A macro can also build a form as a table, such as `{:kind :map :items ["a" 1]}`: `items` defaults to `[]`, `value` to `""`, and a number `value` becomes its text. A form of another kind, or whose `value` or `items` has the wrong type, is an error at the macro call. Macro bodies are ordinary Taro and can use Luau's standard library, plus:
+A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is `"list"`, `"vector"`, `"map"`, `"symbol"`, `"string"` or `"number"`. Lists, vectors and tables keep their elements in `items`, so destructure with `(macro m [{:items [a b]}] ...)`. A macro can also build a form as a table, such as `{:kind :map :items ["a" 1]}`: `items` defaults to `[]` and `value` to `""`. A number form's `value` is a number, such as `(/ 1 0)`, or text the reader reads as one, such as `"1e3"`. A form of another kind, or whose `value` or `items` does not fit, is an error at the macro call. The compiler copies such a table rather than changing it, so a macro may return the same one from several calls. Macro bodies are ordinary Taro and can use Luau's standard library, plus:
 
 | Function | Result |
 | --- | --- |

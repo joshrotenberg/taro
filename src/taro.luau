@@ -2918,48 +2918,81 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		end
 		-- A macro may put strings, numbers and booleans into a form's items, as unquote does;
 		-- anything else that is not a form is an error at the call. A form built by hand as a
-		-- table takes the call's position, as forms from the helpers do, and may leave out
-		-- `items` and `value`.
+		-- table may leave out `items` and `value`, and takes the call's position, as forms from
+		-- the helpers do. Such a form is copied, not changed, so a macro that returns the same
+		-- table again gets the position of each call.
 		local toNode = Macros.helpers(state)[3]
-		local settled: {[any]: boolean} = {}
-		local function settle(form: any)
+		local settled: {[any]: any} = {}
+		local function settle(form: any): any
 			if settled[form] then
-				return
+				return settled[form]
 			end
-			settled[form] = true
-			if not formKinds[form.kind] then
-				fail(node, "macro " .. name .. " returned a form of kind " .. form.kind
+			local kind = form.kind
+			if not formKinds[kind] then
+				fail(node, "macro " .. name .. " returned a form of kind " .. kind
 					.. "; expected list, vector, map, symbol, string or number")
 			end
-			if type(form.line) ~= "number" or type(form.column) ~= "number" then
-				form.line, form.column = node.line, node.column
+			local text = form.value
+			if kind == "number" then
+				-- The text of a number as the reader writes it, so math.huge is .inf.
+				if type(text) == "number" then
+					state.site = node
+					text = toNode(text).value
+					state.site = previousSite
+				end
+				local ok, parsed = pcall(Reader.read, if type(text) == "string" then text else "", path)
+				if not ok or #parsed ~= 1 or parsed[1].kind ~= "number" or parsed[1].value ~= text then
+					fail(node, "macro " .. name .. " returned a number form whose value is "
+						.. (if type(text) == "string" then quote(text) else typeof(text)) .. "; expected a number")
+				end
+			elseif text == nil then
+				text = ""
+			elseif type(text) == "number" then
+				text = tostring(text)
+			elseif type(text) ~= "string" then
+				fail(node, "macro " .. name .. " returned a form whose value is " .. typeof(text) .. "; expected a string")
 			end
-			if form.value == nil then
-				form.value = ""
-			elseif type(form.value) == "number" then
-				form.value = tostring(form.value)
-			elseif type(form.value) ~= "string" then
-				fail(node, "macro " .. name .. " returned a form whose value is " .. typeof(form.value) .. "; expected a string")
-			end
-			if form.items == nil then
-				form.items = {}
-			elseif type(form.items) ~= "table" then
+			if form.items ~= nil and type(form.items) ~= "table" then
 				fail(node, "macro " .. name .. " returned a form whose items are " .. typeof(form.items) .. "; expected a table")
 			end
-			for i, item in form.items do
+			local result = form
+			if type(form.line) ~= "number" or type(form.column) ~= "number" or text ~= form.value or form.items == nil then
+				result = table.clone(form)
+				if type(form.line) ~= "number" or type(form.column) ~= "number" then
+					result.line, result.column = node.line, node.column
+				end
+				result.value, result.items = text, form.items or {}
+			end
+			settled[form] = result
+			local items: {any} = result.items
+			local copy: {any}? = nil
+			for i, item in items do
+				local settledItem: any
 				if type(item) == "boolean" or type(item) == "number" or type(item) == "string" then
 					state.site = node
-					form.items[i] = toNode(item)
+					settledItem = toNode(item)
 					state.site = previousSite
 				elseif type(item) ~= "table" or type(item.kind) ~= "string" then
 					fail(node, "macro " .. name .. " returned a form containing " .. typeof(item) .. "; expected forms")
 				else
-					settle(item)
+					settledItem = settle(item)
+				end
+				if settledItem ~= item then
+					local target = copy or table.clone(items)
+					target[i] = settledItem
+					copy = target
 				end
 			end
+			if copy then
+				if result == form then
+					result = table.clone(form)
+					settled[form] = result
+				end
+				result.items = copy
+			end
+			return result
 		end
-		settle(value)
-		return value
+		return settle(value)
 	end
 
 	-- The macro a list calls, if any. A symbol from a macro template names a macro of the
