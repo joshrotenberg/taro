@@ -299,6 +299,7 @@ A function passed to `map`, `filter`, `reduce`, `sort-by` and the others needs t
 | `(fn f [x] "Doubles x." (* x 2))` | A docstring: a string before other body forms, after the parameters and any return type |
 | `(local x value)` | Bind an immutable name for the rest of the enclosing body |
 | `(var x value)` | Bind a mutable name. Only `var` names can be targets of `set` |
+| `(var f: T)` | Declare a mutable name of type `T` with no value yet, `local f: T`, for a function that code before its definition calls. `set` it before it is used |
 | `(set x v)`, `(set t.field v)`, `(set (. t k) v)` | Assign to a `var` or a table field. Fields of any table can be set, including a global's: `(set _G.answer 42)`, `(set math.tau (* 2 math.pi))` |
 | `(tset t k v)`, `(tset t k1 k2 v)` | [Fennel](https://fennel-lang.org)'s name for `(set (. t k1 k2) v)` |
 | `(let [x 2 y (+ x 1)] (* x y))` | Sequential bindings in a new scope |
@@ -701,7 +702,7 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 
 ## Writing code that passes `check`
 
-Some programs that run correctly fail `taro check` because of how Luau infers types, not because of a bug in the program. Each row gives the diagnostic, shortened to its key part where it spans several lines, the source that causes it, and a fix. `tests/codegen.py` checks every row against the Luau version in `rokit.toml`, so a row goes when an upgrade fixes it. Forward references have an issue of their own ([#123](https://github.com/joshrotenberg/taro/issues/123)).
+Some programs that run correctly fail `taro check` because of how Luau infers types, not because of a bug in the program. Each row gives the diagnostic, shortened to its key part where it spans several lines, the source that causes it, and a fix. `tests/codegen.py` checks every row against the Luau version in `rokit.toml`, so a row goes when an upgrade fixes it.
 
 | Diagnostic | Source | Fix |
 | --- | --- | --- |
@@ -822,7 +823,7 @@ Each row gives the Taro to write, the Luau it compiles to, the guess it replaces
 | `(each [_ x (ipairs xs)] (print x))` | `for _, x in ipairs(xs) do` | `(each [x xs] ...)` | Over a plain table, `each` binds the key first, so `x` is each index |
 | `(set _G.answer 42)` | `_G.answer = 42` | `(global answer 42)` | `unknown name global; set a global with (set _G.name value)` |
 | `(bit32.lshift 1 2)` | `bit32.lshift(1, 2)` | `(lshift 1 2)`, `(band a b)` | `unknown name lshift; use bit32.lshift` |
-| `(var f: (-> [number] number) (:: nil any))` | `local f: ((number) -> number) = (nil :: any)` | `(var f)`, `(var f: T)` for a function defined later | `var expects a name and a value`, or `var expects exactly one value` with a type. Set `f` once the function exists ([#123](https://github.com/joshrotenberg/taro/issues/123)) |
+| `(var f: (-> [number] number))` | `local f: ((number) -> number)` | `(var f)` for a function defined later | `var expects a name and a value`. Give the type instead of a value, and set `f` once the function exists |
 
 `=` compares tables by identity, as in Fennel and Luau, so `(= [1] [1])` is `false`.
 

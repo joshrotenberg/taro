@@ -20,7 +20,6 @@ Each row is a guess that fails, or fails confusingly, today. Remove a row when t
 | Guess | What happens | Write instead | Issue |
 | --- | --- | --- | --- |
 | `{number}`, `number \| string`, `(number) -> string`, `Box<number>` | Compile error | `[number]`, `(\| number string)`, `(-> [number] string)`, `(of Box number)` | [#128](https://github.com/joshrotenberg/taro/issues/128) |
-| `(var f: T)` for a forward reference | `var expects exactly one value` | `(var f: T (:: nil any))`, then `(set f ...)` | [#123](https://github.com/joshrotenberg/taro/issues/123) |
 | A keyword in a macro is a string | It is a symbol whose name starts with `:` | See [Macros](docs/reference.md#macros) | [#112](https://github.com/joshrotenberg/taro/issues/112) |
 | A script reads its arguments from `...` after `taro build` | `...` is empty when Lune runs the built file | Run scripts with `taro file.taro` | [#125](https://github.com/joshrotenberg/taro/issues/125) |
 | `(require :@lune/fs)` first | Works, but is not needed: `fs`, `process`, `net`, `serde`, `stdio`, `regex` and `datetime` need no `require`. `task` does | `(fs.isFile path)` | |
