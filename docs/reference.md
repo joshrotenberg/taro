@@ -701,7 +701,7 @@ Write `name: Type` for a parameter, a `local` or a `let` binding. Write `-> Type
 
 ## Writing code that passes `check`
 
-Some programs that run correctly fail `taro check` because of how Luau infers types, not because of a bug in the program. Each row gives the diagnostic, shortened to its key part where it spans several lines, the source that causes it, and a fix. `tests/codegen.py` checks every row against the Luau version in `rokit.toml`, so a row goes when an upgrade fixes it. Forward references ([#123](https://github.com/joshrotenberg/taro/issues/123)) and a tail `case` whose branches give no values ([#106](https://github.com/joshrotenberg/taro/issues/106)) have issues of their own.
+Some programs that run correctly fail `taro check` because of how Luau infers types, not because of a bug in the program. Each row gives the diagnostic, shortened to its key part where it spans several lines, the source that causes it, and a fix. `tests/codegen.py` checks every row against the Luau version in `rokit.toml`, so a row goes when an upgrade fixes it. Forward references have an issue of their own ([#123](https://github.com/joshrotenberg/taro/issues/123)).
 
 | Diagnostic | Source | Fix |
 | --- | --- | --- |
