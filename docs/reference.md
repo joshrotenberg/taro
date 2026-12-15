@@ -765,7 +765,7 @@ end
 | `(import-macros c :./file)` | Bind the file's macros to `c`: `(c.unless ...)` expands `unless`, and `unless` alone stays free |
 | `(import-macros {: a} :./x c :./y)` | Several binding and path pairs |
 
-A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is `"list"`, `"vector"`, `"map"`, `"symbol"`, `"string"` or `"number"`. Lists, vectors and tables keep their elements in `items`, so destructure with `(macro m [{:items [a b]}] ...)`. Macro bodies are ordinary Taro and can use Luau's standard library, plus:
+A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is `"list"`, `"vector"`, `"map"`, `"symbol"`, `"string"` or `"number"`. Lists, vectors and tables keep their elements in `items`, so destructure with `(macro m [{:items [a b]}] ...)`. A macro can also build a form as a table, such as `{:kind :map :items ["a" 1]}`: `items` defaults to `[]`, `value` to `""`, and a number `value` becomes its text. A form of another kind, or whose `value` or `items` has the wrong type, is an error at the macro call. Macro bodies are ordinary Taro and can use Luau's standard library, plus:
 
 | Function | Result |
 | --- | --- |
@@ -796,7 +796,7 @@ A form is a table `{kind = "symbol", value = "x", items = {}}`, where `kind` is 
 
 **Hygiene.** Names in a quasiquote mean whatever they mean where the macro is called. A macro that binds a name from a template, such as `` `(let [x 1] ...) ``, is a compile error, so it cannot capture the caller's `x`. Write `x#` or `(gensym)` for a private name, or `(sym :x)` to bind a name the caller can see on purpose. A local cannot have the name of a macro. A list in a template whose head names a macro of the file that defines the template expands that macro, even when the calling file does not import it; a name made with `sym` refers to what is visible where the macro is called.
 
-**Positions.** Forms built by a macro carry the position of the macro call, and arguments keep their own, so compile errors and `check` diagnostics point at the call or at the argument.
+**Positions.** Forms built by a macro, with a template, a helper or as a table, carry the position of the macro call, and arguments keep their own, so compile errors and `check` diagnostics point at the call or at the argument.
 
 **How it works.** The compiler expands each top-level form after the macros defined before it, then compiles the result. A macro body compiles with the Taro compiler and runs through `loadstring`, which the Luau CLI and Lune provide. `import-macros` reads the other file through `options.readModule`, which the CLI supplies, and keeps only the macros it defines with `macro` and `macros`. The macros it imports are not passed on, though its templates can use them. That file still builds as a module that returns `nil`. To share helper functions between macros, define them with `(macros ...)`. `in-scope?` is not available, because macros are expanded before any local is compiled.
 

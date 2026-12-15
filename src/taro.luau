@@ -98,6 +98,11 @@ local strictResultKey = "(strict result)"
 
 local escapes: {[string]: string} = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
 
+-- The kinds of form the reader makes, which a macro may also build by hand.
+local formKinds: {[string]: boolean} = {
+	list = true, vector = true, map = true, symbol = true, string = true, number = true,
+}
+
 local function quote(value: string): string
 	-- Valid UTF-8 stays readable; other bytes above 127 are escaped so the output is UTF-8.
 	local pattern = if utf8.len(value) then '[%c"\\]' else '[%c"\\\128-\255]'
@@ -2912,14 +2917,35 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			fail(node, "macro " .. name .. " returned " .. typeof(value) .. "; expected a form")
 		end
 		-- A macro may put strings, numbers and booleans into a form's items, as unquote does;
-		-- anything else that is not a form is an error at the call.
+		-- anything else that is not a form is an error at the call. A form built by hand as a
+		-- table takes the call's position, as forms from the helpers do, and may leave out
+		-- `items` and `value`.
 		local toNode = Macros.helpers(state)[3]
 		local settled: {[any]: boolean} = {}
 		local function settle(form: any)
-			if type(form.items) ~= "table" or settled[form] then
+			if settled[form] then
 				return
 			end
 			settled[form] = true
+			if not formKinds[form.kind] then
+				fail(node, "macro " .. name .. " returned a form of kind " .. form.kind
+					.. "; expected list, vector, map, symbol, string or number")
+			end
+			if type(form.line) ~= "number" or type(form.column) ~= "number" then
+				form.line, form.column = node.line, node.column
+			end
+			if form.value == nil then
+				form.value = ""
+			elseif type(form.value) == "number" then
+				form.value = tostring(form.value)
+			elseif type(form.value) ~= "string" then
+				fail(node, "macro " .. name .. " returned a form whose value is " .. typeof(form.value) .. "; expected a string")
+			end
+			if form.items == nil then
+				form.items = {}
+			elseif type(form.items) ~= "table" then
+				fail(node, "macro " .. name .. " returned a form whose items are " .. typeof(form.items) .. "; expected a table")
+			end
 			for i, item in form.items do
 				if type(item) == "boolean" or type(item) == "number" or type(item) == "string" then
 					state.site = node
