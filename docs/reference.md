@@ -116,7 +116,7 @@ Libraries that ship with Taro are required as `@taro/<name>`, in `require` and `
 | `(assert-ne unexpected actual message)` | `actual` differs from `unexpected` |
 | `(assert-is value message)` | `value` is neither `nil` nor `false` |
 | `(assert-not value message)` | `value` is `nil` or `false` |
-| `(assert-match pattern value message)` | `value` matches the `case` pattern |
+| `(assert-match pattern value message)` | `value` matches the `case` pattern. A list pattern such as `(true 5)` matches every value of a call, as `(pcall f)` gives; a failure shows them as `(values true 6)` |
 
 `message` is optional and defaults to the source of the tested form, so a failure reads:
 

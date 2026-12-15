@@ -909,7 +909,8 @@ class CodegenTests(unittest.TestCase):
             "    (assert-ne 5 (calc.double 2))\n"
             "    (assert-is (> (calc.double 2) 3))\n"
             "    (assert-not (= 3 (calc.double 2)))\n"
-            "    (assert-match {:a [_ 2]} {:a [1 2]})))\n")
+            "    (assert-match {:a [_ 2]} {:a [1 2]})\n"
+            "    (assert-match (true 4) (pcall calc.double 2))))\n")
         self.assertEqual(taro("check", "test").returncode, 0)
         result = taro("test")
         self.assertEqual((result.returncode, result.stdout), (0, "1 test, 1 passed, 0 failed\n"))
@@ -922,6 +923,7 @@ class CodegenTests(unittest.TestCase):
             "    (testing \"inner\"\n"
             "      (assert-eq [1 2] [1 (+ 1 2)]))))\n"
             "(deftest matches (assert-match {:a 1} {:a 2} \"shape\"))\n"
+            "(deftest several (assert-match (true 5) (pcall tostring 4)))\n"
             "(deftest truthy (assert-is nil))\n"
             "(deftest crashes (error \"boom\"))\n")
         result = taro("test", "test")
@@ -931,11 +933,13 @@ class CodegenTests(unittest.TestCase):
             "  test/fail-test.taro:5:7: outer: inner: [1 (+ 1 2)]: expected [1 2], got [1 3]",
             "FAIL matches",
             "  test/fail-test.taro:6:18: shape: expected a match for {:a 1}, got {:a 2}",
+            "FAIL several",
+            "  test/fail-test.taro:7:18: (pcall tostring 4): expected a match for (true 5), got (values true \"4\")",
             "FAIL truthy",
-            "  test/fail-test.taro:7:17: nil: expected a truthy value, got nil",
+            "  test/fail-test.taro:8:17: nil: expected a truthy value, got nil",
             "FAIL crashes",
-            "  test/fail-test.taro:8:18: boom",
-            "5 tests, 1 passed, 4 failed",
+            "  test/fail-test.taro:9:18: boom",
+            "6 tests, 1 passed, 5 failed",
         ])
 
         result = taro("test", "--match", "doub")
