@@ -9,6 +9,7 @@ use std::{
 
 use mlua::{Compiler, ffi, prelude::*};
 
+mod repl;
 mod runtime;
 mod standalone;
 
@@ -132,6 +133,23 @@ fn host(lua: &Lua) -> LuaResult<LuaValue> {
         })?,
     )?;
     table.set("load", lua.create_function(load)?)?;
+    // For the REPL: `terminal()` says whether a person is typing, and `readline(prompt)`
+    // gives the line they edit, or nil and "interrupt" for Ctrl-C or "end" for Ctrl-D.
+    table.set(
+        "terminal",
+        lua.create_function(|_, ()| Ok(repl::terminal()))?,
+    )?;
+    table.set(
+        "readline",
+        lua.create_async_function(|_, prompt: String| async move {
+            match repl::read(prompt).await {
+                repl::Line::Text(text) => Ok((Some(text), None)),
+                repl::Line::Interrupted => Ok((None, Some("interrupt"))),
+                repl::Line::End => Ok((None, Some("end"))),
+                repl::Line::Failed(message) => Err(LuaError::runtime(message)),
+            }
+        })?,
+    )?;
     table.set("runner", concat!("taro-runner ", env!("CARGO_PKG_VERSION")))?;
     Ok(LuaValue::Table(table))
 }

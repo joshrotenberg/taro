@@ -875,6 +875,67 @@ class CodegenTests(unittest.TestCase):
         (self.directory / "work.taro").write_bytes(b'(native)\n' + work)
         self.assertLess(best() * 2, plain)
 
+    @unittest.skipUnless(TARO_BIN and sys.platform != "win32",
+                         "line editing needs the executable built from runner/ and a pty")
+    def test_repl_line_editing(self):
+        import pty
+        import select
+        import time
+
+        home = self.directory / "home"
+        home.mkdir()
+
+        def session(*steps):
+            # Each step is keys to type and the text that must appear after them: a result,
+            # or a prompt, which ends in a space.
+            master, slave = pty.openpty()
+            process = subprocess.Popen(
+                [TARO_BIN], stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+                env={**os.environ, "HOME": str(home), "TERM": "xterm-256color"})
+            os.close(slave)
+            output = b""
+            try:
+                def wait(expected, start):
+                    nonlocal output
+                    deadline = time.monotonic() + 20
+                    while expected not in output[start:]:
+                        if time.monotonic() > deadline:
+                            self.fail(f"no {expected!r} after byte {start} of {output!r}")
+                        if select.select([master], [], [], 1)[0]:
+                            output += os.read(master, 4096)
+                    return output.index(expected, start) + len(expected)
+
+                # Keys go in only once a prompt is up: the editor reads them, not the
+                # terminal, which would drop a Ctrl-D typed between two prompts.
+                wait(b"taro> ", 0)
+                for keys, expected in steps:
+                    start = len(output)
+                    os.write(master, keys)
+                    end = wait(expected, start)
+                    if not expected.endswith(b" "):
+                        wait(b"taro> ", end)
+                os.write(master, b"\x04")
+                self.assertEqual(process.wait(timeout=20), 0, output)
+            finally:
+                process.kill()
+                os.close(master)
+
+        session(
+            (b"(+ 1 2)\r", b"3\r\n"),
+            # Up brings the last line back.
+            (b"\x1b[A\r", b"3\r\n"),
+            # Left, Left and a digit edit it into (+ 1 42): the cursor moved inside the line.
+            (b"\x1b[A\x1b[D\x1b[D4\r", b"43\r\n"),
+            # Ctrl-C drops an unfinished form, so the next line stands alone.
+            (b"(oops\r", b"  ... "),
+            (b"\x03", b"taro> "),
+            (b"(* 6 7)\r", b"42\r\n"),
+        )
+        self.assertEqual((home / ".taro_history").read_text().splitlines()[1:],
+                         ["(+ 1 2)", "(+ 1 42)", "(oops", "(* 6 7)"])
+        # The history is there in the next session.
+        session((b"\x1b[A\r", b"42\r\n"))
+
     def test_check_lune_requires(self):
         script = self.directory / "script.taro"
         script.write_text(

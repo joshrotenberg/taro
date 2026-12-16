@@ -487,13 +487,29 @@ if command == "repl" then
 	local environment = { __taro_repl = {}, require = requireFrom("repl") }
 	stdio.write("Taro " .. version .. " (Ctrl-D to exit)\n")
 	local buffer = ""
+	-- With a person at a terminal, the runner's line editor reads the lines.
+	local editing = hasHost and host.terminal()
 	while true do
-		stdio.write(if buffer == "" then "taro> " else "  ... ")
-		-- readLine keeps the newline, so it returns "" only at the end of input.
-		local line = stdio.readLine()
-		if line == "" then
-			stdio.write("\n")
-			break
+		local prompt = if buffer == "" then "taro> " else "  ... "
+		local line: string
+		if editing then
+			local text, stop = host.readline(prompt)
+			if stop == "interrupt" then
+				-- Ctrl-C drops what was typed so far.
+				buffer = ""
+				continue
+			elseif not text then
+				break
+			end
+			line = text .. "\n"
+		else
+			stdio.write(prompt)
+			-- readLine keeps the newline, so it returns "" only at the end of input.
+			line = stdio.readLine()
+			if line == "" then
+				stdio.write("\n")
+				break
+			end
 		end
 		buffer ..= line
 		if not buffer:find("%S") then

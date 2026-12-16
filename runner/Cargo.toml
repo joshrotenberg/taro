@@ -21,6 +21,8 @@ lune-utils = "=0.3.5"
 mlua = { version = "0.11.4", features = ["luau"] }
 mlua-luau-scheduler = "0.2.3"
 async-io = "2"
+rustyline = { version = "19", default-features = false, features = ["with-file-history"] }
+async-channel = "2"
 
 # build.rs runs scripts/bundle.luau and compiles the bundle to bytecode with the same runtime,
 # so building needs no Lune install.
