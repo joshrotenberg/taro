@@ -837,6 +837,44 @@ class CodegenTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr.replace("\r\n", "\n")),
                          (2, "build --standalone expects a file, not a directory\n"))
 
+    @unittest.skipUnless(TARO_BIN, "native code needs the executable built from runner/")
+    def test_native(self):
+        work = (
+            b'(local M {})\n'
+            b'(fn M.floors [n: number] -> number\n'
+            b'  (var total 0)\n'
+            b'  (for [i 1 n] (set total (+ total (math.floor (/ i 3)) (math.abs (- i 5)))))\n'
+            b'  total)\n'
+            b'M\n')
+        (self.directory / "work.taro").write_bytes(work)
+        main = self.directory / "main.taro"
+        main.write_bytes(
+            b'(local work (require :./work))\n'
+            b'(var best math.huge)\n'
+            b'(for [_ 1 5]\n'
+            b'  (local start (os.clock))\n'
+            b'  (work.floors 400000)\n'
+            b'  (set best (math.min best (- (os.clock) start))))\n'
+            b'(set _G.runs (+ (or _G.runs 0) 1))\n'
+            b'(set _G.runs (+ _G.runs 1))\n'
+            b'(print (work.floors 10) _G.runs (pcall error "caught"))\n'
+            b'(print best)\n')
+
+        def best(*flags):
+            # The program's globals stay its own under native code: the module comes through
+            # the CLI's require, and a field of _G is read again after it changes.
+            values, seconds = run(TARO_BIN, *flags, main).stdout.splitlines()
+            self.assertEqual(values, "40 2 false caught")
+            return float(seconds)
+
+        plain = best()
+        # Here --native makes the loop about seven times as fast; twice leaves room for a
+        # busy machine.
+        self.assertLess(best("--native") * 2, plain)
+        # (native) in a module asks for the same without the flag.
+        (self.directory / "work.taro").write_bytes(b'(native)\n' + work)
+        self.assertLess(best() * 2, plain)
+
     def test_check_lune_requires(self):
         script = self.directory / "script.taro"
         script.write_text(

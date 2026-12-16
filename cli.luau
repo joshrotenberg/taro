@@ -55,6 +55,19 @@ for _, name in { "sh", "sh!", "parse-args" } do
 end
 taskRequires["task-root"] = { module = "@taro/task", field = "task-root" }
 
+-- The taro binary built from runner/ has this module; Lune alone does not. The cast keeps the
+-- require from being resolved where there is no such module.
+local hasHost, host = pcall(require :: any, "@native/host")
+-- Loads a program's code with its globals. The runner's loader keeps calls of builtins fast
+-- and compiles to native code where the code asks for it; Lune's does neither for a chunk
+-- that has its own globals.
+local function loadCode(code: string, name: string, environment: {[string]: any}): (...any) -> ...any
+	if hasHost then
+		return host.load(code, { debugName = name, environment = environment })
+	end
+	return luau.load(code, { debugName = name, environment = environment })
+end
+
 local function exitWith(message: string, code: number): never
 	stdio.ewrite(message .. "\n")
 	return process.exit(code)
@@ -435,7 +448,7 @@ loadFile = function(path: string, script: boolean?): (...any) -> ...any
 		code = fs.readFile(path)
 	end
 	local environment = runtimeGlobals(if script then inputGlobals() else {}, path)
-	return luau.load(code, { debugName = path, environment = environment })
+	return loadCode(code, path, environment)
 end
 
 -- Values from `first` on, as the REPL shows them: strings quoted, separated by tabs.
@@ -498,7 +511,7 @@ if command == "repl" then
 			continue
 		end
 		local results = table.pack(pcall(function()
-			return luau.load(code, { debugName = "repl", environment = environment })()
+			return loadCode(code, "repl", environment)()
 		end))
 		if not results[1] then
 			stdio.ewrite(locateError(tostring(results[2]), { repl = map }) .. "\n")
@@ -553,7 +566,7 @@ if command == "eval" or command == "stdin" then
 		})
 	end)
 	maps[name] = map
-	local chunk = luau.load(code, { debugName = name, environment = runtimeGlobals(inputGlobals(), name) })
+	local chunk = loadCode(code, name, runtimeGlobals(inputGlobals(), name))
 	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
 	if not results[1] then
 		exitWith(locateError(tostring(results[2]), maps), 1)
@@ -716,8 +729,6 @@ end
 -- which copies itself and appends the program's bytecode.
 if command == "build" and standalone then
 	local out = trim(output :: string)
-	-- Cast so that the require is not resolved where there is no such module.
-	local hasHost, host = pcall(require :: any, "@native/host")
 	if not hasHost or isDirectory then
 		exitWith(if isDirectory then "build --standalone expects a file, not a directory"
 			else "build --standalone needs the taro binary built from runner/", 2)
