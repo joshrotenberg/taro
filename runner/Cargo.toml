@@ -1,0 +1,43 @@
+# Spike: a `taro` binary that embeds Lune's libraries and the Taro CLI as Luau bytecode.
+# See README.md in this directory.
+[package]
+name = "taro-runner"
+version = "0.0.0"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "taro"
+path = "src/main.rs"
+
+# The crates behind Lune 0.10.4, which rokit.toml pins, so the embedded runtime behaves as
+# `lune run cli.luau` does. `roblox` is left out: Taro's CLI does not use it.
+[dependencies]
+lune-std = { version = "=0.3.5", default-features = false, features = [
+    "datetime", "fs", "luau", "net", "process", "regex", "serde", "stdio", "task",
+] }
+lune-utils = "=0.3.5"
+mlua = { version = "0.11.4", features = ["luau"] }
+mlua-luau-scheduler = "0.2.3"
+async-io = "2"
+
+# build.rs runs scripts/bundle.luau and compiles the bundle to bytecode with the same runtime,
+# so building needs no Lune install.
+[build-dependencies]
+lune-std = { version = "=0.3.5", default-features = false, features = ["fs", "luau", "process"] }
+lune-utils = "=0.3.5"
+mlua = { version = "0.11.4", features = ["luau"] }
+mlua-luau-scheduler = "0.2.3"
+async-io = "2"
+
+[profile.release]
+strip = true
+lto = "thin"
+# No panic = "abort": Luau raises errors as C++ exceptions, which must unwind through Rust frames.
+
+# Lets cargo share the compiled Luau VM between build.rs and the binary.
+[profile.release.build-override]
+opt-level = 3
+
+[workspace]
