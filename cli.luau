@@ -23,6 +23,8 @@ Usage:
   taro run [--native] <file.taro> [args...]     Compile and run a file, as taro <file.taro> does
   taro repl [--native]                          Start an interactive session
   taro build [--native] <src> -o <out>          Compile a file, or every .taro file under a directory
+  taro build --standalone <file.taro> -o <out>  Build an executable that runs the file, with the
+                                                modules it requires and the Taro runtime inside
   taro check [--native] <paths...>              Type-check files and the .taro files under directories
                                                 with luau-analyze, reporting .taro positions
   taro fmt [--check] <paths...>                 Format files in place, or list files that need it
@@ -53,6 +55,19 @@ for _, name in { "sh", "sh!", "parse-args" } do
 end
 taskRequires["task-root"] = { module = "@taro/task", field = "task-root" }
 
+-- The taro binary built from runner/ has this module; Lune alone does not. The cast keeps the
+-- require from being resolved where there is no such module.
+local hasHost, host = pcall(require :: any, "@native/host")
+-- Loads a program's code with its globals. The runner's loader keeps calls of builtins fast
+-- and compiles to native code where the code asks for it; Lune's does neither for a chunk
+-- that has its own globals.
+local function loadCode(code: string, name: string, environment: {[string]: any}): (...any) -> ...any
+	if hasHost then
+		return host.load(code, { debugName = name, environment = environment })
+	end
+	return luau.load(code, { debugName = name, environment = environment })
+end
+
 local function exitWith(message: string, code: number): never
 	stdio.ewrite(message .. "\n")
 	return process.exit(code)
@@ -68,6 +83,7 @@ if commands[args[1]] then
 end
 local native = false
 local checkOnly = false
+local standalone = false
 local output: string? = nil
 local given: string? = nil
 -- Arguments after the file of `run` go to the program.
@@ -95,6 +111,8 @@ while i <= #args do
 		process.exit(0)
 	elseif arg == "--native" and command ~= "fmt" then
 		native = true
+	elseif arg == "--standalone" and command == "build" then
+		standalone = true
 	elseif arg == "--quiet" and command == "task" and not quiet then
 		quiet = true
 	elseif arg == "--check" and command == "fmt" then
@@ -430,7 +448,7 @@ loadFile = function(path: string, script: boolean?): (...any) -> ...any
 		code = fs.readFile(path)
 	end
 	local environment = runtimeGlobals(if script then inputGlobals() else {}, path)
-	return luau.load(code, { debugName = path, environment = environment })
+	return loadCode(code, path, environment)
 end
 
 -- Values from `first` on, as the REPL shows them: strings quoted, separated by tabs.
@@ -469,13 +487,29 @@ if command == "repl" then
 	local environment = { __taro_repl = {}, require = requireFrom("repl") }
 	stdio.write("Taro " .. version .. " (Ctrl-D to exit)\n")
 	local buffer = ""
+	-- With a person at a terminal, the runner's line editor reads the lines.
+	local editing = hasHost and host.terminal()
 	while true do
-		stdio.write(if buffer == "" then "taro> " else "  ... ")
-		-- readLine keeps the newline, so it returns "" only at the end of input.
-		local line = stdio.readLine()
-		if line == "" then
-			stdio.write("\n")
-			break
+		local prompt = if buffer == "" then "taro> " else "  ... "
+		local line: string
+		if editing then
+			local text, stop = host.readline(prompt)
+			if stop == "interrupt" then
+				-- Ctrl-C drops what was typed so far.
+				buffer = ""
+				continue
+			elseif not text then
+				break
+			end
+			line = text .. "\n"
+		else
+			stdio.write(prompt)
+			-- readLine keeps the newline, so it returns "" only at the end of input.
+			line = stdio.readLine()
+			if line == "" then
+				stdio.write("\n")
+				break
+			end
 		end
 		buffer ..= line
 		if not buffer:find("%S") then
@@ -493,7 +527,7 @@ if command == "repl" then
 			continue
 		end
 		local results = table.pack(pcall(function()
-			return luau.load(code, { debugName = "repl", environment = environment })()
+			return loadCode(code, "repl", environment)()
 		end))
 		if not results[1] then
 			stdio.ewrite(locateError(tostring(results[2]), { repl = map }) .. "\n")
@@ -548,7 +582,7 @@ if command == "eval" or command == "stdin" then
 		})
 	end)
 	maps[name] = map
-	local chunk = luau.load(code, { debugName = name, environment = runtimeGlobals(inputGlobals(), name) })
+	local chunk = loadCode(code, name, runtimeGlobals(inputGlobals(), name))
 	local results = table.pack(pcall(chunk, table.unpack(programArgs)))
 	if not results[1] then
 		exitWith(locateError(tostring(results[2]), maps), 1)
@@ -705,6 +739,62 @@ if command == "run" then
 	process.exit(0)
 end
 
+
+-- build --standalone: one executable holding the program, every module it reaches through a
+-- require of a literal path, and the runtime. It needs the `taro` binary built from runner/,
+-- which copies itself and appends the program's bytecode.
+if command == "build" and standalone then
+	local out = trim(output :: string)
+	if not hasHost or isDirectory then
+		exitWith(if isDirectory then "build --standalone expects a file, not a directory"
+			else "build --standalone needs the taro binary built from runner/", 2)
+	end
+	local count = attempt(function(): number
+		-- Each module becomes a function in the bundle, and a require of it a call that runs
+		-- the function once. Other requires, such as @lune/fs, are left to the runtime.
+		local parts: {string} = {
+			"local __modules: {[string]: (...any) -> any} = {}",
+			"local __loaded: {[string]: {value: any}} = {}",
+			"local function __require(name: string): any",
+			"\tif not __loaded[name] then",
+			"\t\t__loaded[name] = { value = __modules[name]() }",
+			"\tend",
+			"\treturn __loaded[name].value",
+			"end",
+		}
+		local seen: {[string]: boolean} = {}
+		local modules = 0
+		local function visit(path: string): string
+			local code = if isTaro(path) then (compile(path)) else fs.readFile(path)
+			local found: {[string]: string} = {}
+			for required in code:gmatch('require%("([^"]*)"%)') do
+				local target = if required:match("^%.%.?/") or required:match("^@self/")
+					then resolve(path, required)
+					elseif isLibrary(required) and library(required) then required
+					else nil
+				if target then
+					found[required] = target
+					if not seen[target] then
+						seen[target] = true
+						local body = visit(target)
+						table.insert(parts, ("__modules[%q] = function(...: any): any\n%s\nend"):format(target, body))
+					end
+				end
+			end
+			modules += 1
+			return (code:gsub('require%("([^"]*)"%)', function(required: string): string?
+				return if found[required] then ("__require(%q)"):format(found[required]) else nil
+			end))
+		end
+		table.insert(parts, visit(input))
+		local bytecode = luau.compile(table.concat(parts, "\n"), { optimizationLevel = 1, debugLevel = 1 })
+		fs.writeDir(parent(out))
+		host.standalone(out, bytecode)
+		return modules
+	end)
+	stdio.ewrite(("built %s from %d module%s\n"):format(out, count, if count == 1 then "" else "s"))
+	process.exit(0)
+end
 
 if command == "build" then
 	local out = trim(output :: string)

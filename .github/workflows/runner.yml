@@ -1,0 +1,76 @@
+# Spike (runner/): builds the Rust taro binary on each platform and runs the whole test suite
+# with it in place of `lune run cli.luau`, so the two stay equivalent.
+name: runner
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  runner:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            luau: ubuntu
+            lune: linux-x86_64
+          - os: macos-latest
+            luau: macos
+            lune: macos-aarch64
+          - os: windows-latest
+            luau: windows
+            lune: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # The suite still uses luau-analyze, and lune for the tests that do not run the CLI.
+      - name: Install Luau and Lune from rokit.toml
+        run: |
+          version() { sed -n "s/^$1 = \".*@\(.*\)\"/\1/p" rokit.toml; }
+          LUAU=$(version luau)
+          LUNE=$(version lune)
+          mkdir -p "$HOME/bin"
+          curl -sSfL -o luau.zip "https://github.com/luau-lang/luau/releases/download/${LUAU}/luau-${{ matrix.luau }}.zip"
+          curl -sSfL -o lune.zip "https://github.com/lune-org/lune/releases/download/v${LUNE}/lune-${LUNE}-${{ matrix.lune }}.zip"
+          # Python's zipfile, since the Windows runners no longer have unzip.
+          python -m zipfile -e luau.zip "$HOME/bin"
+          python -m zipfile -e lune.zip "$HOME/bin"
+          chmod +x "$HOME/bin"/*
+          if command -v cygpath >/dev/null; then
+            cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
+          else
+            echo "$HOME/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            runner/target
+          key: runner-${{ matrix.os }}-${{ hashFiles('runner/Cargo.lock') }}
+      - name: Build the runner
+        working-directory: runner
+        run: cargo build --release --locked
+      - name: Test through the runner
+        env:
+          PYTHON: python
+          # The tests write UTF-8 sources; Windows would use its ANSI code page.
+          PYTHONUTF8: "1"
+        run: |
+          if command -v cygpath >/dev/null; then
+            export TARO_BIN="$(cygpath -m "$PWD/runner/target/release/taro.exe")"
+          else
+            export TARO_BIN="$PWD/runner/target/release/taro"
+          fi
+          "$TARO_BIN" --version
+          ./scripts/test.sh

@@ -1,12 +1,29 @@
 """End-to-end checks against the Luau analyzer and native backend."""
 
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# With TARO_BIN set to a taro executable, such as the one built from runner/, every
+# `lune run cli.luau ...` in these tests runs that executable instead.
+TARO_BIN = os.environ.get("TARO_BIN")
+if TARO_BIN:
+    _subprocess_run = subprocess.run
+
+    def _run_taro_bin(args, *rest, **kwargs):
+        if not isinstance(args, str):
+            args = [str(arg) for arg in args]
+            if args[:2] == ["lune", "run"] and len(args) > 2 and Path(args[2]).name == "cli.luau":
+                args = [TARO_BIN, *args[3:]]
+        return _subprocess_run(args, *rest, **kwargs)
+
+    subprocess.run = _run_taro_bin
 
 
 def run(*args, check=True, input=None, cwd=ROOT):
@@ -773,6 +790,151 @@ class CodegenTests(unittest.TestCase):
             "repl:1:1: attempt to perform arithmetic (add) on number and string",
             "repl:1:7: unexpected )",
         ])
+
+    @unittest.skipUnless(TARO_BIN, "build --standalone needs the executable built from runner/")
+    def test_build_standalone(self):
+        (self.directory / "lib").mkdir()
+        (self.directory / "lib" / "greet.taro").write_bytes(
+            b'(local M {})\n'
+            b'(fn M.greet [name: string] -> string\n'
+            b'  (.. "hello, " name))\n'
+            b'M\n')
+        main = self.directory / "main.taro"
+        main.write_bytes(
+            b'(local greet (require :./lib/greet))\n'
+            b'(local c (require :@taro/core))\n'
+            b'(local host (require :@native/host))\n'
+            b'(local names [...])\n'
+            b'(each [_ line (ipairs (c.map greet.greet names))]\n'
+            b'  (print line))\n'
+            b'(print (# names) (# process.args) (serde.encode :json [1]) (fs.isFile :main.taro))\n'
+            b'(host.chdir "lib")\n'
+            b'(print (fs.isFile :greet.taro))\n'
+            b'(when (= (. names 1) "fail")\n'
+            b'  (process.exit 3))\n')
+        app = self.directory / ("greeter.exe" if sys.platform == "win32" else "greeter")
+        result = run(TARO_BIN, "build", "--standalone", main, "-o", app)
+        self.assertEqual(result.stderr.replace("\r\n", "\n"), f"built {app.as_posix()} from 3 modules\n")
+
+        # The program runs by itself, from another directory, without the sources.
+        elsewhere = self.directory / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "lib").mkdir()
+        result = run(app, "ada", "grace", cwd=elsewhere)
+        self.assertEqual(result.stdout.replace("\r\n", "\n"),
+                         "hello, ada\nhello, grace\n2 2 [1] false\nfalse\n")
+        self.assertEqual(run(app, "fail", cwd=self.directory, check=False).returncode, 3)
+
+        # A standalone program can build another: the copy carries only the new program.
+        other = self.directory / "other.taro"
+        other.write_bytes(b'(print "other" ...)\n')
+        second = self.directory / ("second.exe" if sys.platform == "win32" else "second")
+        run(TARO_BIN, "build", "--standalone", other, "-o", second)
+        self.assertEqual(run(second, "x").stdout.replace("\r\n", "\n"), "other x\n")
+        self.assertLess(abs(second.stat().st_size - app.stat().st_size), 100_000)
+
+        result = run(TARO_BIN, "build", "--standalone", self.directory, "-o", app, check=False)
+        self.assertEqual((result.returncode, result.stderr.replace("\r\n", "\n")),
+                         (2, "build --standalone expects a file, not a directory\n"))
+
+    @unittest.skipUnless(TARO_BIN, "native code needs the executable built from runner/")
+    def test_native(self):
+        work = (
+            b'(local M {})\n'
+            b'(fn M.floors [n: number] -> number\n'
+            b'  (var total 0)\n'
+            b'  (for [i 1 n] (set total (+ total (math.floor (/ i 3)) (math.abs (- i 5)))))\n'
+            b'  total)\n'
+            b'M\n')
+        (self.directory / "work.taro").write_bytes(work)
+        main = self.directory / "main.taro"
+        main.write_bytes(
+            b'(local work (require :./work))\n'
+            b'(var best math.huge)\n'
+            b'(for [_ 1 5]\n'
+            b'  (local start (os.clock))\n'
+            b'  (work.floors 400000)\n'
+            b'  (set best (math.min best (- (os.clock) start))))\n'
+            b'(set _G.runs (+ (or _G.runs 0) 1))\n'
+            b'(set _G.runs (+ _G.runs 1))\n'
+            b'(print (work.floors 10) _G.runs (pcall error "caught"))\n'
+            b'(print best)\n')
+
+        def best(*flags):
+            # The program's globals stay its own under native code: the module comes through
+            # the CLI's require, and a field of _G is read again after it changes.
+            values, seconds = run(TARO_BIN, *flags, main).stdout.splitlines()
+            self.assertEqual(values, "40 2 false caught")
+            return float(seconds)
+
+        plain = best()
+        # Here --native makes the loop about seven times as fast; twice leaves room for a
+        # busy machine.
+        self.assertLess(best("--native") * 2, plain)
+        # (native) in a module asks for the same without the flag.
+        (self.directory / "work.taro").write_bytes(b'(native)\n' + work)
+        self.assertLess(best() * 2, plain)
+
+    @unittest.skipUnless(TARO_BIN and sys.platform != "win32",
+                         "line editing needs the executable built from runner/ and a pty")
+    def test_repl_line_editing(self):
+        import pty
+        import select
+        import time
+
+        home = self.directory / "home"
+        home.mkdir()
+
+        def session(*steps):
+            # Each step is keys to type and the text that must appear after them: a result,
+            # or a prompt, which ends in a space.
+            master, slave = pty.openpty()
+            process = subprocess.Popen(
+                [TARO_BIN], stdin=slave, stdout=slave, stderr=slave, close_fds=True,
+                env={**os.environ, "HOME": str(home), "TERM": "xterm-256color"})
+            os.close(slave)
+            output = b""
+            try:
+                def wait(expected, start):
+                    nonlocal output
+                    deadline = time.monotonic() + 20
+                    while expected not in output[start:]:
+                        if time.monotonic() > deadline:
+                            self.fail(f"no {expected!r} after byte {start} of {output!r}")
+                        if select.select([master], [], [], 1)[0]:
+                            output += os.read(master, 4096)
+                    return output.index(expected, start) + len(expected)
+
+                # Keys go in only once a prompt is up: the editor reads them, not the
+                # terminal, which would drop a Ctrl-D typed between two prompts.
+                wait(b"taro> ", 0)
+                for keys, expected in steps:
+                    start = len(output)
+                    os.write(master, keys)
+                    end = wait(expected, start)
+                    if not expected.endswith(b" "):
+                        wait(b"taro> ", end)
+                os.write(master, b"\x04")
+                self.assertEqual(process.wait(timeout=20), 0, output)
+            finally:
+                process.kill()
+                os.close(master)
+
+        session(
+            (b"(+ 1 2)\r", b"3\r\n"),
+            # Up brings the last line back.
+            (b"\x1b[A\r", b"3\r\n"),
+            # Left, Left and a digit edit it into (+ 1 42): the cursor moved inside the line.
+            (b"\x1b[A\x1b[D\x1b[D4\r", b"43\r\n"),
+            # Ctrl-C drops an unfinished form, so the next line stands alone.
+            (b"(oops\r", b"  ... "),
+            (b"\x03", b"taro> "),
+            (b"(* 6 7)\r", b"42\r\n"),
+        )
+        self.assertEqual((home / ".taro_history").read_text().splitlines()[1:],
+                         ["(+ 1 2)", "(+ 1 42)", "(oops", "(* 6 7)"])
+        # The history is there in the next session.
+        session((b"\x1b[A\r", b"42\r\n"))
 
     def test_check_lune_requires(self):
         script = self.directory / "script.taro"
