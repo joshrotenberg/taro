@@ -8,9 +8,10 @@ An experiment, not for merging as it stands. It answers one question: what does 
 | --- | --- |
 | `src/runtime.rs` | A Luau VM with Lune's libraries and task scheduler, set up as `lune::Runtime` does it, in about 70 lines. The runner owns the VM |
 | `src/main.rs` | Runs the Taro CLI from embedded bytecode, and registers `@native/host`, a module written in Rust |
+| `src/standalone.rs` | Standalone programs: reads a program appended to the binary, and writes such a binary |
 | `build.rs` | Runs `scripts/bundle.luau` and compiles the bundle to bytecode, in the same runtime. Building needs no Lune install |
 
-`cli.luau`, `src/` and `lib/` are unchanged. The crates are those of Lune 0.10.4, the version `rokit.toml` pins.
+The compiler in `src/` and the libraries in `lib/` are unchanged. `cli.luau` gains one command, `build --standalone`; the rest of it is unchanged, and the results below hold with or without that command. The crates are those of Lune 0.10.4, the version `rokit.toml` pins.
 
 ```sh
 cd runner
@@ -50,6 +51,34 @@ taro-runner 0.0.0 /tmp
 
 `chdir` is something Lune 0.10 does not have.
 
+## Standalone programs
+
+After `lune build`: `taro build --standalone` makes one executable from a Taro program.
+
+```text
+$ taro build --standalone main.taro -o greeter
+built greeter from 3 modules
+$ cd /tmp && ./greeter ada grace
+hello, ada
+hello, grace
+```
+
+| | |
+| --- | --- |
+| What goes in | The program, every `.taro` and `.luau` module it requires by a literal relative path, the `@taro/` libraries it requires, and the runtime with Lune's libraries. `main.taro` above requires `./lib/greet` and `@taro/core` |
+| How | The modules compile into one Luau bundle, as bytecode. The runner copies itself and appends the bytecode, its length and a marker |
+| Startup | 8.9 ms for the program above, against 20.2 ms for `taro main.taro`: the Taro compiler is not loaded. Finding the program reads the last 16 bytes of the file, where Lune reads all of it |
+| Size | 12.8 MB, the runner's own size plus the program |
+| Arguments | The program gets them as `...`, as under `taro main.taro`, and as `process.args`. This is the case #125 is about |
+
+Not done in the spike:
+
+- A runtime error names a line of the bundle, such as `app:371: requested failure`, not the `.taro` line. The source maps would have to go into the binary.
+- `process.args` holds only the program's arguments, where `taro main.taro a b` also has `main.taro` first.
+- A `require` of a path computed at run time is not bundled.
+- Building for another platform needs that platform's runner, as `lune build --target` downloads one.
+- On macOS, appending to a signed binary breaks its signature, so the output would need signing again. Not tested.
+
 ## What the numbers say
 
 - Lune's 20 ms floor is its own `main`: it reads its whole executable at startup to look for appended bytecode. The Luau VM and the libraries are not the cost.
@@ -74,4 +103,5 @@ taro-runner 0.0.0 /tmp
 - Modules in Rust for what Lune lacks or does differently: `chdir`, standard input on Windows, script arguments.
 - A `--native` that turns on Luau's code generation for a program.
 - A cache of compiled bytecode for `.taro` files, keyed by content.
+- Standalone programs, as above, that start faster than `taro file.taro` and need no install.
 - One `cargo install`, and Taro as a crate other Rust programs can embed.

@@ -62,8 +62,9 @@ impl Runtime {
     }
 
     /// Runs Luau source or bytecode to completion, with every task it spawns, and returns the
-    /// exit code: the one the program set, or 1 if a thread raised an error.
-    pub async fn run(&self, name: &str, chunk: &[u8]) -> LuaResult<u8> {
+    /// exit code: the one the program set, or 1 if a thread raised an error. The chunk gets
+    /// `arguments` as its `...`.
+    pub async fn run(&self, name: &str, chunk: &[u8], arguments: Vec<String>) -> LuaResult<u8> {
         let errored = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&errored);
         self.scheduler.set_error_callback(move |error| {
@@ -71,7 +72,8 @@ impl Runtime {
             eprintln!("{}", ErrorComponents::from(error));
         });
         let main = self.lua.load(chunk).set_name(format!("={name}"));
-        self.scheduler.push_thread_back(main, ())?;
+        self.scheduler
+            .push_thread_back(main, mlua::Variadic::from_iter(arguments))?;
         self.scheduler.run().await;
         Ok(self
             .scheduler

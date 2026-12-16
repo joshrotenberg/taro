@@ -34,14 +34,17 @@ fn main() {
     async_io::block_on(async {
         let bundler = runtime::Runtime::new(vec![bundle.clone()]).unwrap();
         assert_eq!(
-            bundler.run("bundle", &script).await.unwrap(),
+            bundler.run("bundle", &script, vec![]).await.unwrap(),
             0,
             "{BUNDLE} failed"
         );
 
         let compiler = runtime::Runtime::new(vec![bundle, bytecode]).unwrap();
         assert_eq!(
-            compiler.run("compile", COMPILE.as_bytes()).await.unwrap(),
+            compiler
+                .run("compile", COMPILE.as_bytes(), vec![])
+                .await
+                .unwrap(),
             0,
             "compiling the bundle failed"
         );

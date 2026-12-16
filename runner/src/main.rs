@@ -5,6 +5,7 @@ use std::{env, process::ExitCode, time::Instant};
 use mlua::prelude::*;
 
 mod runtime;
+mod standalone;
 
 static CLI: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/taro.luauc"));
 
@@ -25,19 +26,33 @@ fn host(lua: &Lua) -> LuaResult<LuaValue> {
             Ok(dir.to_string_lossy().into_owned())
         })?,
     )?;
+    // For `taro build --standalone`: a copy of this binary that runs `bytecode`.
+    table.set(
+        "standalone",
+        lua.create_function(|_, (output, bytecode): (String, LuaString)| {
+            standalone::write(output.as_ref(), &bytecode.as_bytes()).map_err(LuaError::external)
+        })?,
+    )?;
     table.set("runner", concat!("taro-runner ", env!("CARGO_PKG_VERSION")))?;
     Ok(LuaValue::Table(table))
 }
 
-/// Runs the CLI with the process's arguments. TARO_TRACE prints how long startup took.
+/// Runs the program appended to this binary, if there is one, or else the CLI, with the
+/// process's arguments. A program also gets them as `...`. TARO_TRACE prints how long startup
+/// took.
 async fn run(start: Instant) -> LuaResult<u8> {
     let trace = env::var_os("TARO_TRACE").is_some();
-    let runtime = runtime::Runtime::new(env::args().skip(1).collect())?;
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let program = standalone::program().map_err(LuaError::external)?;
+    let runtime = runtime::Runtime::new(arguments.clone())?;
     runtime.register("@native/host", host)?;
     if trace {
         eprintln!("runtime ready: {:?}", start.elapsed());
     }
-    let code = runtime.run("taro", CLI).await?;
+    let code = match program {
+        Some(bytecode) => runtime.run("app", &bytecode, arguments).await?,
+        None => runtime.run("taro", CLI, vec![]).await?,
+    };
     if trace {
         eprintln!("cli done: {:?}", start.elapsed());
     }
