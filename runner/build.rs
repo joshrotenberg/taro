@@ -25,8 +25,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
     }
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    let bundle = out.join("taro.luau").to_str().unwrap().to_owned();
-    let bytecode = out.join("taro.luauc").to_str().unwrap().to_owned();
+    // With forward slashes, which the bundle script splits paths on; Windows accepts them.
+    let path = |name: &str| out.join(name).to_str().unwrap().replace('\\', "/");
+    let (bundle, bytecode) = (path("taro.luau"), path("taro.luauc"));
 
     // The bundle script reads cli.luau, src/ and lib/ relative to the repository root.
     env::set_current_dir(&root).unwrap();

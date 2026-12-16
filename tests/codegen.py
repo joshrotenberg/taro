@@ -1,12 +1,29 @@
 """End-to-end checks against the Luau analyzer and native backend."""
 
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# With TARO_BIN set to a taro executable, such as the one built from runner/, every
+# `lune run cli.luau ...` in these tests runs that executable instead.
+TARO_BIN = os.environ.get("TARO_BIN")
+if TARO_BIN:
+    _subprocess_run = subprocess.run
+
+    def _run_taro_bin(args, *rest, **kwargs):
+        if not isinstance(args, str):
+            args = [str(arg) for arg in args]
+            if args[:2] == ["lune", "run"] and len(args) > 2 and Path(args[2]).name == "cli.luau":
+                args = [TARO_BIN, *args[3:]]
+        return _subprocess_run(args, *rest, **kwargs)
+
+    subprocess.run = _run_taro_bin
 
 
 def run(*args, check=True, input=None, cwd=ROOT):
@@ -773,6 +790,52 @@ class CodegenTests(unittest.TestCase):
             "repl:1:1: attempt to perform arithmetic (add) on number and string",
             "repl:1:7: unexpected )",
         ])
+
+    @unittest.skipUnless(TARO_BIN, "build --standalone needs the executable built from runner/")
+    def test_build_standalone(self):
+        (self.directory / "lib").mkdir()
+        (self.directory / "lib" / "greet.taro").write_bytes(
+            b'(local M {})\n'
+            b'(fn M.greet [name: string] -> string\n'
+            b'  (.. "hello, " name))\n'
+            b'M\n')
+        main = self.directory / "main.taro"
+        main.write_bytes(
+            b'(local greet (require :./lib/greet))\n'
+            b'(local c (require :@taro/core))\n'
+            b'(local host (require :@native/host))\n'
+            b'(local names [...])\n'
+            b'(each [_ line (ipairs (c.map greet.greet names))]\n'
+            b'  (print line))\n'
+            b'(print (# names) (# process.args) (serde.encode :json [1]) (fs.isFile :main.taro))\n'
+            b'(host.chdir "lib")\n'
+            b'(print (fs.isFile :greet.taro))\n'
+            b'(when (= (. names 1) "fail")\n'
+            b'  (process.exit 3))\n')
+        app = self.directory / ("greeter.exe" if sys.platform == "win32" else "greeter")
+        result = run(TARO_BIN, "build", "--standalone", main, "-o", app)
+        self.assertEqual(result.stderr.replace("\r\n", "\n"), f"built {app.as_posix()} from 3 modules\n")
+
+        # The program runs by itself, from another directory, without the sources.
+        elsewhere = self.directory / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "lib").mkdir()
+        result = run(app, "ada", "grace", cwd=elsewhere)
+        self.assertEqual(result.stdout.replace("\r\n", "\n"),
+                         "hello, ada\nhello, grace\n2 2 [1] false\nfalse\n")
+        self.assertEqual(run(app, "fail", cwd=self.directory, check=False).returncode, 3)
+
+        # A standalone program can build another: the copy carries only the new program.
+        other = self.directory / "other.taro"
+        other.write_bytes(b'(print "other" ...)\n')
+        second = self.directory / ("second.exe" if sys.platform == "win32" else "second")
+        run(TARO_BIN, "build", "--standalone", other, "-o", second)
+        self.assertEqual(run(second, "x").stdout.replace("\r\n", "\n"), "other x\n")
+        self.assertLess(abs(second.stat().st_size - app.stat().st_size), 100_000)
+
+        result = run(TARO_BIN, "build", "--standalone", self.directory, "-o", app, check=False)
+        self.assertEqual((result.returncode, result.stderr.replace("\r\n", "\n")),
+                         (2, "build --standalone expects a file, not a directory\n"))
 
     def test_check_lune_requires(self):
         script = self.directory / "script.taro"
