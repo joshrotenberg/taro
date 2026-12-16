@@ -442,6 +442,12 @@ class CodegenTests(unittest.TestCase):
             ('(fn f [x: string] (when (= x :a) (print x) "one"))\n(f :a)\n',
              "Expected this to be 'string', but got 'nil'",
              '(fn f [x: string] -> string? (when (= x :a) (print x) "one"))\n(f :a)\n'),
+            ('(fn f [x: number] (case x 1 (print "one") 2 (print "two")))\n(f 1)\n',
+             "Expected this to be '()', but got 'nil'",
+             '(fn f [x: number] (case x 1 (print "one") 2 (print "two")) nil)\n(f 1)\n'),
+            ('(fn f [x: number] (when (= x 1) (print "a") (print "one")))\n(f 1)\n',
+             "Expected this to be '()', but got 'nil'",
+             '(fn f [x: number] (when (= x 1) (print "a") (print "one")) nil)\n(f 1)\n'),
             (token + "(table.insert toks {:kind :num :value 1})\ntoks\n",
              "Expected the indexer result to be exactly `{ kind: string, value: number }`",
              token + "(local t: Token {:kind :num :value 1})\n(table.insert toks t)\n"
