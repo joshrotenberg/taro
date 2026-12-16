@@ -2355,6 +2355,12 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				fail(node, op .. " expects a name and a value")
 			end
 			local pattern, annotation, valueAt = bindingEntry(node.items, 2)
+			if op == "var" and valueAt == #node.items + 1 and annotation ~= "" and pattern.kind == "symbol" then
+				-- (var f: T) declares f with no value, for a function defined after the code that
+				-- calls it (#123). Luau takes the declared type, as for `local f: T`.
+				local target = bind(pattern, env, true)
+				return finish(if isField(target) then target .. " = nil" else "local " .. target .. annotation, "nil")
+			end
 			if valueAt ~= #node.items then
 				fail(node, op .. " expects exactly one value")
 			end
