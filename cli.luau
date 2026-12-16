@@ -6,7 +6,7 @@ local taro = require("./src/taro")
 local Format = require("./src/format")
 
 -- The release workflow checks that a v* tag matches this.
-local version = "0.1.0" -- x-release-please-version
+local version = "0.2.0" -- x-release-please-version
 
 local usage = [[
 Usage:
