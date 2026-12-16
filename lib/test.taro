@@ -22,10 +22,12 @@
   `((. (require :@taro/test) :falsy) ,value ,(or message (view value))))
 
 (macro assert-match [pattern value message]
-  `(let [value# ,value]
-     (case value#
+  ; The values are packed and unpacked by a call, so a list pattern such as (true 5) sees
+  ; every value of a call, as in case, and the value is evaluated once.
+  `(let [packed# (table.pack ,value)]
+     (case (table.unpack packed# 1 (. packed# :n))
        ,pattern nil
-       _ ((. (require :@taro/test) :no-match) ,(view pattern) value# ,(or message (view value))))))
+       _ ((. (require :@taro/test) :no-match-values) ,(view pattern) packed# ,(or message (view value))))))
 
 ; Tests that deftest registered, in order, for `taro test` to run.
 (local tests: [{:name string :test (-> [] any)}] [])
@@ -124,4 +126,14 @@
   "Fails, reporting that value does not match pattern."
   (fail message (.. "expected a match for " pattern ", got " (view value))))
 
-{: view : equal? : eq : ne : truthy : falsy : no-match : register : run-testing : tests}
+(fn no-match-values [pattern: string packed: {[number] any :n number} message: string?]
+  "Fails, reporting that the values in packed, from table.pack, do not match pattern."
+  (if (= packed.n 1)
+      (fail message (.. "expected a match for " pattern ", got " (view (. packed 1))))
+      (do
+        (var text "(values")
+        (for [i 1 packed.n]
+          (set text (.. text " " (view (. packed i)))))
+        (fail message (.. "expected a match for " pattern ", got " text ")")))))
+
+{: view : equal? : eq : ne : truthy : falsy : no-match : no-match-values : register : run-testing : tests}
