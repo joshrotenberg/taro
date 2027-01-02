@@ -413,6 +413,36 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), ["second", "from first", "from the file"])
         self.assertEqual(result.returncode, 0)
 
+    def test_options_of_a_task_that_would_be_lost_are_an_error(self):
+        after = "the options of a task come before its doc text"
+        written = "the options of a task must be written out as a table, such as {:depends [:a]}"
+        # The line and column are those of the table or the name.
+        for task, place, message in [
+            ('(task :b "B" {:depends [:a]} (print 2))', "4:16", after),
+            ('(task :b "B" {:depends [:a]})', "4:16", after),
+            ('(task :b o "B" (print 2))', "4:12", written),
+            ('(task :b o (print 2))', "4:12", written),
+            ('(task :b o.b "B")', "4:12", written),
+            ('(task :b :depends [:a] (print 2))', "4:12", written),
+        ]:
+            self.write("tasks.taro", f'(task :a "A" (print 1))\n(local o {{:depends [:a]}})\n\n  {task}\n')
+            for command in [["tasks"], ["task", "a"], ["check", "tasks.taro"]]:
+                with self.subTest(task=task, command=command):
+                    result = self.taro(*command)
+                    self.assertEqual((result.returncode, result.stdout), (1, ""))
+                    self.assertIn(f"tasks.taro:{place}: {message}", result.stderr)
+        # A name alone, a literal and a call stay the body, and so does a table that no doc is before,
+        # or that is after options and a doc.
+        for task, output in [("(task :b x)", "x\n"), ("(task :b nil (print x))", "x\n"),
+                             ("(task :b (print x))", "x\n"), ('(task :b "B" (print x) {:a 1})', "x\n"),
+                             ('(task :b {} "B" {:test (do (print x) true)})', "x\n"),
+                             ('(task :b {} "B" {:depends [:a]} (print x))', "x\n")]:
+            with self.subTest(task=task):
+                self.write("tasks.taro", f'(local x "x")\n{task}\n')
+                result = self.taro("task", "--quiet", "b")
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                self.assertEqual(result.stdout, "" if task == "(task :b x)" else output)
+
     def test_process_exit_ends_at_once(self):
         for form in ["(process.exit 3)", "(t.delay 0.05 (fn [] (process.exit 3)))\nnil"]:
             for mode, result in self.modes(FOREVER + form):
