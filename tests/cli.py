@@ -819,6 +819,58 @@ for line in sys.stdin:
         self.fails(["check", "--unsaved", "main.taro"], "main.taro:1:17: cannot find module ./other",
                    input=json.dumps({"main.taro": "(print (require :./other))\n"}))
 
+    def errors(self, *args):
+        """The lines of `taro check` without the warnings for what is not used."""
+        result = self.taro("check", *args)
+        self.assertNotIn(".taro-check", result.stderr)
+        return result.returncode, [line for line in result.stderr.splitlines() if "Unused" not in line]
+
+    def test_check_names_the_files_of_a_require_cycle(self):
+        def module(*required):
+            return "".join(f"(local m{at} (require :{name}))\n" for at, name in enumerate(required)) + "{:a 1}\n"
+
+        self.files({
+            "two/x.taro": module("./y"), "two/y.taro": module("./x"),
+            # Two cycles through a.taro: each require of one has its own line.
+            "more/a.taro": module("./b", "./c"), "more/b.taro": module("./c"), "more/c.taro": module("./a"),
+            "self/s.taro": module("./s"),
+            "mixed/x.taro": module("./y"), "mixed/y.luau": 'local x = require("./x")\nreturn {}\n',
+            "luau/main.taro": module("./y"), "luau/y.luau": 'local z = require("./z")\nreturn {}\n',
+            "luau/z.luau": 'local y = require("./y")\nreturn {}\n',
+            "proj/.luaurc": '{"aliases": {"dep": "../dep/src"}}', "proj/x.taro": module("@dep/y"),
+            "dep/src/y.taro": module("./z"), "dep/src/z.taro": module("./y"),
+            "init/main.taro": module("./pkg"), "init/pkg/init.taro": module("@self/a"), "init/pkg/a.taro": module("../pkg"),
+        })
+        for given, lines in [
+            ("two/x.taro", ["two/x.taro:1:11: two/x.taro and two/y.taro require each other",
+                            "two/y.taro:1:11: two/y.taro and two/x.taro require each other"]),
+            # A directory: one line for each require, in each module, that leads back to the module.
+            ("more", ["more/a.taro:1:11: more/a.taro requires more/b.taro requires more/c.taro requires more/a.taro",
+                      "more/a.taro:2:11: more/a.taro and more/c.taro require each other",
+                      "more/b.taro:1:11: more/b.taro requires more/c.taro requires more/a.taro requires more/b.taro",
+                      "more/c.taro:1:11: more/c.taro and more/a.taro require each other"]),
+            ("self", ["self/s.taro:1:11: self/s.taro requires itself"]),
+            ("mixed", ["mixed/x.taro:1:11: mixed/x.taro and mixed/y.luau require each other",
+                       "mixed/y.luau:1:11: mixed/y.luau and mixed/x.taro require each other"]),
+            ("luau", ["luau/y.luau:1:11: luau/y.luau and luau/z.luau require each other",
+                      "luau/z.luau:1:11: luau/z.luau and luau/y.luau require each other"]),
+            ("proj/x.taro", ["dep/src/y.taro:1:11: dep/src/y.taro and dep/src/z.taro require each other",
+                             "dep/src/z.taro:1:11: dep/src/z.taro and dep/src/y.taro require each other"]),
+            ("init", ["init/pkg/a.taro:1:11: init/pkg/a.taro and init/pkg/init.taro require each other",
+                      "init/pkg/init.taro:1:11: init/pkg/init.taro and init/pkg/a.taro require each other"]),
+        ]:
+            with self.subTest(given=given):
+                self.assertEqual(self.errors(given), (1, lines))
+        found = json.loads(self.taro("check", "--json", "self").stdout)["diagnostics"]
+        self.assertEqual([(one["severity"], one["kind"], one["message"]) for one in found if one["severity"] == "error"],
+                         [("error", "TypeError", "self/s.taro requires itself")])
+
+    def test_check_takes_modules_that_share_a_module(self):
+        self.files({"a.taro": "(local b (require :./b))\n(local c (require :./c))\n(print b.a c.a)\n",
+                    "b.taro": "(local c (require :./c))\n{:a c.a}\n", "c.taro": "{:a 1}\n"})
+        result = self.taro("check", "a.taro")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_error_in_a_thread_is_as_under_lune(self):
         for thread in ['(t.spawn (fn [] (error "boom")))',
                        '(t.defer (fn [] (error "boom")))',
