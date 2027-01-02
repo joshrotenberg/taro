@@ -2513,8 +2513,7 @@ local mirrorConfigs = settle(function()
 end)
 
 -- `missing` holds where the Luau of a module calls require for what no module has.
-local sources: {[string]: {path: string, map: any, lines: {string}, code: string, written: string,
-	missing: {{line: number, column: number}}}} = {}
+local sources: {[string]: {path: string, map: any, lines: {string}, missing: {{line: number, column: number}}}} = {}
 local targets: {string} = {}
 local checked: {[string]: boolean} = {}
 for _, seed in seeds do
@@ -2542,8 +2541,7 @@ local function writeModules()
 				table.insert(at, { line = line, column = column })
 			end
 		end
-		sources[target] = { path = module.path, map = module.map, lines = module.code:split("\n"), code = module.code,
-			written = written, missing = at }
+		sources[target] = { path = module.path, map = module.map, lines = module.code:split("\n"), missing = at }
 		if checked[module.path] and not table.find(targets, target) then
 			table.insert(targets, target)
 		end
@@ -2622,47 +2620,26 @@ local function targetOf(file: string): string
 	local _, last = name:find(".*/%.taro%-check/")
 	return if last then name:sub(last + 1) else name
 end
--- What to say of the require at a place of a checked module, where it leads back to the module:
--- the files of the shortest such cycle, as the requires that check followed have them. nil where
--- there is no module or no way back to be found.
-local function cycleAt(source: {path: string, code: string, written: string}, row: number, column: number): string?
-	local first: string? = nil
-	-- What is written for the top init module names other modules in another way, in the same order.
-	local names = Aliases.requires(source.code)
-	for at, entry in Aliases.requires(source.written) do
-		local call = source.written:sub(1, entry.first - 1):find("require%s*%(?%s*$") :: number
-		local line, start = lineColumn(source.written, call)
-		if line == row and start == column then
-			first = modulePath(source.path, names[at].name) or nil
-		end
+-- What to say of a cycle of requires that a require in `path` closes. Luau lists its files in
+-- order, from the required one to `path`, by where check put them. It leaves out a module that
+-- exports values, and a file name can hold the comma that parts the list.
+local function cycleAt(path: string, message: string): string
+	local cycle = { path }
+	for _, name in (message:match("use 'export': (.*)$") or ""):split(", ") do
+		local source = sources[targetOf(name)]
+		table.insert(cycle, if source then source.path else "")
 	end
-	if not first then
-		return nil
-	end
-	-- The module that each was first reached from.
-	local before: {[string]: string} = {}
-	local queue = { first :: string }
-	local at = 1
-	while queue[at] and queue[at] ~= source.path do
-		for _, edge in edges do
-			if edge.from == queue[at] and edge.to ~= first and not before[edge.to] then
-				before[edge.to] = edge.from
-				table.insert(queue, edge.to)
+	local whole = cycle[#cycle] == path and not table.find(cycle, "")
+	for _, module in modules do
+		if not module.map then
+			for word in module.code:gmatch("%f[%w_]export%s+([%a_]+)") do
+				whole = whole and word == "type"
 			end
 		end
-		at += 1
 	end
-	if not queue[at] then
-		return nil
-	end
-	local cycle, path = { source.path }, source.path
-	while path ~= first do
-		path = before[path]
-		table.insert(cycle, 1, path)
-	end
-	table.insert(cycle, 1, source.path)
-	return if #cycle == 2 then source.path .. " requires itself"
-		elseif #cycle == 3 then ("%s and %s require each other"):format(cycle[1], cycle[2])
+	return if not whole then path .. " is in a cycle of requires"
+		elseif #cycle == 2 then path .. " requires itself"
+		elseif #cycle == 3 then ("%s and %s require each other"):format(path, cycle[2])
 		else table.concat(cycle, " requires ")
 end
 if ok then
@@ -2744,10 +2721,7 @@ for _, line in report:split("\n") do
 			-- Luau names the files of a cycle where check put them, and speaks of its export.
 			local kind: string? = nil
 			if source and message:find("^TypeError: Cyclic dependencies ") then
-				local cycle = cycleAt(source, tonumber(row) :: number, tonumber(column) :: number)
-				if cycle then
-					kind, message = "TypeError", cycle
-				end
+				kind, message = "TypeError", cycleAt(source.path, message)
 			end
 			table.insert(problems, if source
 				then { file = source.path, line = sourceLine, column = sourceColumn, kind = kind, text = message }

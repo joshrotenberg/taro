@@ -840,6 +840,12 @@ for line in sys.stdin:
             "proj/.luaurc": '{"aliases": {"dep": "../dep/src"}}', "proj/x.taro": module("@dep/y"),
             "dep/src/y.taro": module("./z"), "dep/src/z.taro": module("./y"),
             "init/main.taro": module("./pkg"), "init/pkg/init.taro": module("@self/a"), "init/pkg/a.taro": module("../pkg"),
+            # A branch that does not lead back.
+            "branch/a.taro": module("./b"), "branch/b.taro": module("./c", "./d"), "branch/c.taro": module(),
+            "branch/d.taro": module("./a"),
+            # Requires that check does not follow, which Luau does.
+            "long/x.taro": module("./y"), "long/y.luau": "local x = require [[./x]]\nreturn {}\n",
+            "noted/x.taro": module("./y"), "noted/y.luau": 'local x = require --[[why]] ("./x")\nreturn {}\n',
         })
         for given, lines in [
             ("two/x.taro", ["two/x.taro:1:11: two/x.taro and two/y.taro require each other",
@@ -848,7 +854,7 @@ for line in sys.stdin:
             ("more", ["more/a.taro:1:11: more/a.taro requires more/b.taro requires more/c.taro requires more/a.taro",
                       "more/a.taro:2:11: more/a.taro and more/c.taro require each other",
                       "more/b.taro:1:11: more/b.taro requires more/c.taro requires more/a.taro requires more/b.taro",
-                      "more/c.taro:1:11: more/c.taro and more/a.taro require each other"]),
+                      "more/c.taro:1:11: more/c.taro requires more/a.taro requires more/b.taro requires more/c.taro"]),
             ("self", ["self/s.taro:1:11: self/s.taro requires itself"]),
             ("mixed", ["mixed/x.taro:1:11: mixed/x.taro and mixed/y.luau require each other",
                        "mixed/y.luau:1:11: mixed/y.luau and mixed/x.taro require each other"]),
@@ -858,12 +864,38 @@ for line in sys.stdin:
                              "dep/src/z.taro:1:11: dep/src/z.taro and dep/src/y.taro require each other"]),
             ("init", ["init/pkg/a.taro:1:11: init/pkg/a.taro and init/pkg/init.taro require each other",
                       "init/pkg/init.taro:1:11: init/pkg/init.taro and init/pkg/a.taro require each other"]),
+            ("branch", ["branch/a.taro:1:11: branch/a.taro requires branch/b.taro requires branch/d.taro requires branch/a.taro",
+                        "branch/b.taro:2:11: branch/b.taro requires branch/d.taro requires branch/a.taro requires branch/b.taro",
+                        "branch/d.taro:1:11: branch/d.taro requires branch/a.taro requires branch/b.taro requires branch/d.taro"]),
+            ("long", ["long/x.taro:1:11: long/x.taro and long/y.luau require each other",
+                      "long/y.luau:1:11: long/y.luau and long/x.taro require each other"]),
+            ("noted", ["noted/x.taro:1:11: noted/x.taro and noted/y.luau require each other",
+                       "noted/y.luau:1:11: noted/y.luau and noted/x.taro require each other"]),
         ]:
             with self.subTest(given=given):
                 self.assertEqual(self.errors(given), (1, lines))
         found = json.loads(self.taro("check", "--json", "self").stdout)["diagnostics"]
         self.assertEqual([(one["severity"], one["kind"], one["message"]) for one in found if one["severity"] == "error"],
                          [("error", "TypeError", "self/s.taro requires itself")])
+
+    def test_check_says_less_of_a_cycle_that_luau_does_not_list(self):
+        self.files({
+            # Luau leaves a module that exports a value out of its list.
+            "kept/a.taro": "(local b (require :./b))\n{:a b}\n",
+            "kept/b.luau": 'local c = require("./c")\nexport local v = 1\n',
+            "kept/c.luau": 'local a = require("./a")\nreturn { a = a }\n',
+            # The comma of a name parts the list of Luau too.
+            "comma/x.taro": '(local y (require "./a, b"))\n{:a y}\n', "comma/a, b.taro": "(local x (require :./x))\n{:a x}\n",
+        })
+        for given, files in [("kept", ["kept/a.taro", "kept/c.luau"]), ("comma", ["comma/a, b.taro", "comma/x.taro"])]:
+            with self.subTest(given=given):
+                code, lines = self.errors(given)
+                self.assertEqual(code, 1)
+                found = {line for line in lines if "cycle" in line or "require" in line}
+                for file in files:
+                    self.assertTrue(any(line.startswith(f"{file}:1:") and line.endswith(f": {file} is in a cycle of requires")
+                                        for line in found), lines)
+                self.assertEqual([line for line in found if "each other" in line or " requires " in line], [])
 
     def test_check_takes_modules_that_share_a_module(self):
         self.files({"a.taro": "(local b (require :./b))\n(local c (require :./c))\n(print b.a c.a)\n",
