@@ -2539,7 +2539,8 @@ local mirrorConfigs = settle(function()
 end)
 
 -- `missing` holds where the Luau of a module calls require for what no module has.
-local sources: {[string]: {path: string, map: any, lines: {string}, missing: {{line: number, column: number}}}} = {}
+local sources: {[string]: {path: string, map: any, lines: {string}, written: string,
+	missing: {{line: number, column: number}}}} = {}
 local targets: {string} = {}
 local checked: {[string]: boolean} = {}
 for _, seed in seeds do
@@ -2567,7 +2568,8 @@ local function writeModules()
 				table.insert(at, { line = line, column = column })
 			end
 		end
-		sources[target] = { path = module.path, map = module.map, lines = module.code:split("\n"), missing = at }
+		sources[target] = { path = module.path, map = module.map, lines = module.code:split("\n"), written = written,
+			missing = at }
 		if checked[module.path] and not table.find(targets, target) then
 			table.insert(targets, target)
 		end
@@ -2646,6 +2648,35 @@ local function targetOf(file: string): string
 	local _, last = name:find(".*/%.taro%-check/")
 	return if last then name:sub(last + 1) else name
 end
+-- What to say of a cycle of requires that the require at a place of a written module closes. Luau
+-- lists its files in order, from the required one to that module, by where check put them, and may
+-- leave one out, or give the cycle of another require of the module. The list is used only where
+-- its first file is what the require there names, each step of it is a require that check followed,
+-- and the last one is the module.
+local function cycleAt(path: string, written: string, row: number, column: number, message: string): string
+	local named: string? = nil
+	for _, entry in Aliases.requires(written) do
+		local call = written:sub(1, entry.first - 1):find("require%s*%(?%s*$") :: number
+		local line, at = lineColumn(written, call)
+		if line == row and at == column then
+			named = modulePath(path, entry.name)
+		end
+	end
+	local cycle, whole = { path }, true
+	for _, name in (message:match("use 'export': (.*)$") or ""):split(", ") do
+		local source = sources[targetOf(name)]
+		local to, followed = if source then source.path else "", false
+		for _, edge in edges do
+			followed = followed or (edge.from == cycle[#cycle] and edge.to == to)
+		end
+		whole = whole and followed
+		table.insert(cycle, to)
+	end
+	return if not whole or cycle[2] ~= named or cycle[#cycle] ~= path then path .. " is in a cycle of requires"
+		elseif #cycle == 2 then path .. " requires itself"
+		elseif #cycle == 3 then ("%s and %s require each other"):format(path, cycle[2])
+		else table.concat(cycle, " requires ")
+end
 if ok then
 	-- Luau gives up on a module above a size, and the checks of case add to it: try such a module
 	-- without them.
@@ -2704,6 +2735,8 @@ for _, line in report:split("\n") do
 	elseif file then
 		local name = targetOf(file)
 		local sourceLine: number?, sourceColumn: number?
+		-- Before the wrapper of a type-fn goes: an error that a type-fn raises can start the same way.
+		local cyclic = source ~= nil and message:find("^TypeError: Cyclic dependencies ") ~= nil
 		if source and not source.map then
 			sourceLine, sourceColumn = tonumber(row), tonumber(column)
 		elseif source then
@@ -2722,8 +2755,14 @@ for _, line in report:split("\n") do
 			ownReport = { path = if source then source.path else name }
 		else
 			errors += if message:find("^%a+Error: ") then 1 else 0
+			-- Luau names the files of a cycle where check put them, and speaks of its export.
+			local kind: string? = nil
+			if source and cyclic then
+				kind = "TypeError"
+				message = cycleAt(source.path, source.written, tonumber(row) :: number, tonumber(column) :: number, message)
+			end
 			table.insert(problems, if source
-				then { file = source.path, line = sourceLine, column = sourceColumn, text = message }
+				then { file = source.path, line = sourceLine, column = sourceColumn, kind = kind, text = message }
 				else { text = line })
 		end
 	elseif ownReport then

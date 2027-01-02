@@ -876,6 +876,123 @@ for line in sys.stdin:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.lune("out/main").stdout, "1\n")
 
+    def errors(self, *args):
+        """The lines of `taro check` without the warnings for what is not used."""
+        result = self.taro("check", *args)
+        self.assertNotIn(".taro-check", result.stderr)
+        return result.returncode, [line for line in result.stderr.splitlines() if "Unused" not in line]
+
+    def test_check_names_the_files_of_a_require_cycle(self):
+        def module(*required):
+            return "".join(f"(local m{at} (require :{name}))\n" for at, name in enumerate(required)) + "{:a 1}\n"
+
+        self.files({
+            "two/x.taro": module("./y"), "two/y.taro": module("./x"),
+            # Two cycles through a.taro: each require of one has its own line.
+            "more/a.taro": module("./b", "./c"), "more/b.taro": module("./c"), "more/c.taro": module("./a"),
+            "self/s.taro": module("./s"),
+            "mixed/x.taro": module("./y"), "mixed/y.luau": 'local x = require("./x")\nreturn {}\n',
+            "luau/main.taro": module("./y"), "luau/y.luau": 'local z = require("./z")\nreturn {}\n',
+            "luau/z.luau": 'local y = require("./y")\nreturn {}\n',
+            "proj/.luaurc": '{"aliases": {"dep": "../dep/src"}}', "proj/x.taro": module("@dep/y"),
+            "dep/src/y.taro": module("./z"), "dep/src/z.taro": module("./y"),
+            "init/main.taro": module("./pkg"), "init/pkg/init.taro": module("@self/a"), "init/pkg/a.taro": module("../pkg"),
+            # A branch that does not lead back.
+            "branch/a.taro": module("./b"), "branch/b.taro": module("./c", "./d"), "branch/c.taro": module(),
+            "branch/d.taro": module("./a"),
+            # Requires that check does not follow, which Luau does: it says less of these.
+            "long/x.taro": module("./y"), "long/y.luau": "local x = require [[./x]]\nreturn {}\n",
+            "noted/x.taro": module("./y"), "noted/y.luau": 'local x = require --[[why]] ("./x")\nreturn {}\n',
+            # Beside a cycle, a module that exports a value and one that only says export.
+            "value/x.taro": module("./y", "./z"), "value/y.taro": module("./x"), "value/z.luau": "export local v = 1\n",
+            "word/x.taro": module("./y", "./z"), "word/y.taro": module("./x"), "word/z.luau": "-- export helpers\nreturn {}\n",
+        })
+        for given, lines in [
+            ("two/x.taro", ["two/x.taro:1:11: two/x.taro and two/y.taro require each other",
+                            "two/y.taro:1:11: two/y.taro and two/x.taro require each other"]),
+            # A directory: one line for each require, in each module, that leads back to the module.
+            ("more", ["more/a.taro:1:11: more/a.taro requires more/b.taro requires more/c.taro requires more/a.taro",
+                      "more/a.taro:2:11: more/a.taro and more/c.taro require each other",
+                      "more/b.taro:1:11: more/b.taro requires more/c.taro requires more/a.taro requires more/b.taro",
+                      "more/c.taro:1:11: more/c.taro requires more/a.taro requires more/b.taro requires more/c.taro"]),
+            ("self", ["self/s.taro:1:11: self/s.taro requires itself"]),
+            ("mixed", ["mixed/x.taro:1:11: mixed/x.taro and mixed/y.luau require each other",
+                       "mixed/y.luau:1:11: mixed/y.luau and mixed/x.taro require each other"]),
+            ("luau", ["luau/y.luau:1:11: luau/y.luau and luau/z.luau require each other",
+                      "luau/z.luau:1:11: luau/z.luau and luau/y.luau require each other"]),
+            ("proj/x.taro", ["dep/src/y.taro:1:11: dep/src/y.taro and dep/src/z.taro require each other",
+                             "dep/src/z.taro:1:11: dep/src/z.taro and dep/src/y.taro require each other"]),
+            ("init", ["init/pkg/a.taro:1:11: init/pkg/a.taro and init/pkg/init.taro require each other",
+                      "init/pkg/init.taro:1:11: init/pkg/init.taro and init/pkg/a.taro require each other"]),
+            ("branch", ["branch/a.taro:1:11: branch/a.taro requires branch/b.taro requires branch/d.taro requires branch/a.taro",
+                        "branch/b.taro:2:11: branch/b.taro requires branch/d.taro requires branch/a.taro requires branch/b.taro",
+                        "branch/d.taro:1:11: branch/d.taro requires branch/a.taro requires branch/b.taro requires branch/d.taro"]),
+            ("long", ["long/x.taro:1:11: long/x.taro is in a cycle of requires",
+                      "long/y.luau:1:11: long/y.luau is in a cycle of requires"]),
+            ("noted", ["noted/x.taro:1:11: noted/x.taro is in a cycle of requires",
+                       "noted/y.luau:1:11: noted/y.luau is in a cycle of requires"]),
+            *[(name, [f"{name}/x.taro:1:11: {name}/x.taro and {name}/y.taro require each other",
+                      f"{name}/y.taro:1:11: {name}/y.taro and {name}/x.taro require each other"]) for name in ["value", "word"]],
+        ]:
+            with self.subTest(given=given):
+                self.assertEqual(self.errors(given), (1, lines))
+        found = json.loads(self.taro("check", "--json", "self").stdout)["diagnostics"]
+        self.assertEqual([(one["severity"], one["kind"], one["message"]) for one in found if one["severity"] == "error"],
+                         [("error", "TypeError", "self/s.taro requires itself")])
+
+    def test_check_says_less_of_a_cycle_that_luau_does_not_list(self):
+        self.files({
+            # Luau leaves a module that exports a value out of its list.
+            "kept/a.taro": "(local b (require :./b))\n{:a b}\n",
+            "kept/b.luau": 'local c = require("./c")\nexport local v = 1\n',
+            "kept/c.luau": 'local a = require("./a")\nreturn { a = a }\n',
+            "noted/a.taro": "(local b (require :./b))\n{:a b}\n",
+            "noted/b.luau": 'local c = require("./c")\nexport --[[why]] local v = 1\n',
+            "noted/c.luau": 'local a = require("./a")\nreturn { a = a }\n',
+            # The comma of a name parts the list of Luau too.
+            "comma/x.taro": '(local y (require "./a, b"))\n{:a y}\n', "comma/a, b.taro": "(local x (require :./x))\n{:a x}\n",
+        })
+        for given, files in [("kept", ["kept/a.taro", "kept/c.luau"]), ("noted", ["noted/a.taro", "noted/c.luau"]),
+                             ("comma", ["comma/a, b.taro", "comma/x.taro"])]:
+            with self.subTest(given=given):
+                code, lines = self.errors(given)
+                self.assertEqual(code, 1)
+                found = {line for line in lines if "cycle" in line or "require" in line}
+                for file in files:
+                    self.assertTrue(any(line.startswith(f"{file}:1:") and line.endswith(f": {file} is in a cycle of requires")
+                                        for line in found), lines)
+                self.assertEqual([line for line in found if "each other" in line or " requires " in line], [])
+
+    def test_check_keeps_an_error_of_a_type_fn_that_speaks_of_a_cycle(self):
+        self.write("custom.taro", '(type-fn Bad [t] (error "Cyclic dependencies between schema fields" 0) t)\n'
+                                  "(local x: (of Bad number) 1)\n(print x)\n")
+        code, lines = self.errors("custom.taro")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("Cyclic dependencies between schema fields" in line for line in lines), lines)
+        found = json.loads(self.taro("check", "--json", "custom.taro").stdout)["diagnostics"]
+        messages = [one["message"] for one in found if one["severity"] == "error"]
+        self.assertTrue(any("Cyclic dependencies between schema fields" in message for message in messages), messages)
+        self.assertEqual([message for message in messages if "cycle of requires" in message], [])
+
+    def test_check_names_a_cycle_only_at_a_require_that_the_list_starts_with(self):
+        # Luau leaves b, which exports a value, out of its list, so the list is that of the require of c.
+        self.files({
+            "overlap/a.taro": "(local b (require :./b))\n(local c (require :./c))\n{:a b :c c}\n",
+            "overlap/b.luau": 'local c = require("./c")\nexport local v = 1\n',
+            "overlap/c.luau": 'local a = require("./a")\nreturn { a = a }\n',
+        })
+        code, lines = self.errors("overlap")
+        self.assertEqual(code, 1)
+        self.assertEqual([line for line in lines if line.startswith("overlap/a.taro:")],
+                         ["overlap/a.taro:1:10: overlap/a.taro is in a cycle of requires",
+                          "overlap/a.taro:2:10: overlap/a.taro and overlap/c.luau require each other"])
+
+    def test_check_takes_modules_that_share_a_module(self):
+        self.files({"a.taro": "(local b (require :./b))\n(local c (require :./c))\n(print b.a c.a)\n",
+                    "b.taro": "(local c (require :./c))\n{:a c.a}\n", "c.taro": "{:a 1}\n"})
+        result = self.taro("check", "a.taro")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_check_finds_unsaved_modules(self):
         self.files({"main.taro": "(print (require :./new))\n"})
         result = self.taro("check", "--unsaved", "main.taro", input=json.dumps({"new.taro": "1\n"}))
