@@ -149,15 +149,22 @@ that the `link` header of the one before has for it."
 (fn array? [value: any] -> boolean
   (or (~= nil (. value 1)) (= nil (next value))))
 
+; The values of a table with their keys as text, in the order of that text. A number key is not the
+; string of it, so the value cannot be looked up by the text.
+(type-alias Field {:key string :item any})
+
+(fn by-key [value: any] -> [Field]
+  (local found: [Field] (icollect [key item (pairs value)] {:key (tostring key) : item}))
+  (table.sort found (fn [a: Field b: Field] (< a.key b.key)))
+  found)
+
 ; name[key]=value for each value in a table, at any depth.
 (fn nested [name: string value: any pairs-so-far: [string]] -> (values)
   (if (~= (type value) "table") (table.insert pairs-so-far (pair name value))
       (array? value)
       (each [i item (ipairs value)]
         (nested (if (= (type item) "table") (.. name "[" (tostring (- i 1)) "]") name) item pairs-so-far))
-      (let [keys: [string] (icollect [key _ (pairs value)] (tostring key))]
-        (table.sort keys)
-        (each [_ key (ipairs keys)] (nested (.. name "[" key "]") (. value key) pairs-so-far))))
+      (each [_ one (ipairs (by-key value))] (nested (.. name "[" one.key "]") one.item pairs-so-far)))
   (values))
 
 (fn query-of [endpoint: Endpoint args: any] -> string
@@ -223,10 +230,9 @@ that the `link` header of the one before has for it."
                                    (if kind (.. "\r\ncontent-type: " kind) ""))
                          :content (if file? item.content json? (json.text item) (text-of item))})
     nil)
-  (local names: [string] (icollect [name _ (pairs value)] (tostring name)))
-  (table.sort names)
-  (each [_ name (ipairs names)]
-    (local item (. value name))
+  (each [_ field (ipairs (by-key value))]
+    (local name field.key)
+    (local item field.item)
     (local declared (or (. (:: (or endpoint.types {}) {[string] string}) name) ""))
     ; An array is a part for each item, but one part where the type is JSON. Files are never in JSON.
     (if (and (string.find declared "json" 1 true) (not (takes-file name))) (add name item)
@@ -285,9 +291,8 @@ server answers, nil where the answer is empty. Raises an error for a status that
                     (set headers.content-type (.. "multipart/form-data; boundary=" (tostring mark)))
                     text)
                   (= endpoint.body "form")
-                  (let [found: [string] [] keys: [string] (icollect [key _ (pairs content)] (tostring key))]
-                    (table.sort keys)
-                    (each [_ key (ipairs keys)] (nested key (. content key) found))
+                  (let [found: [string] []]
+                    (each [_ one (ipairs (by-key content))] (nested one.key one.item found))
                     (table.concat found "&"))
                   ; A file in place of the bytes has a type of its own.
                   (= (type content) "table") (do (set headers.content-type (or content.type headers.content-type)) content.content)
