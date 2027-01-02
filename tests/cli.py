@@ -420,7 +420,6 @@ class CliTests(unittest.TestCase):
         for task, place, message in [
             ('(task :b "B" {:depends [:a]} (print 2))', "4:16", after),
             ('(task :b "B" {:depends [:a]})', "4:16", after),
-            ('(task :b {} "B" {:depends [:a]} (print 2))', "4:19", after),
             ('(task :b o "B" (print 2))', "4:12", written),
             ('(task :b o (print 2))', "4:12", written),
             ('(task :b o.b "B")', "4:12", written),
@@ -432,9 +431,12 @@ class CliTests(unittest.TestCase):
                     result = self.taro(*command)
                     self.assertEqual((result.returncode, result.stdout), (1, ""))
                     self.assertIn(f"tasks.taro:{place}: {message}", result.stderr)
-        # A name alone, a literal and a call stay the body, and so does a table that no doc is before.
+        # A name alone, a literal and a call stay the body, and so does a table that no doc is before,
+        # or that is after options and a doc.
         for task, output in [("(task :b x)", "x\n"), ("(task :b nil (print x))", "x\n"),
-                             ("(task :b (print x))", "x\n"), ('(task :b "B" (print x) {:a 1})', "x\n")]:
+                             ("(task :b (print x))", "x\n"), ('(task :b "B" (print x) {:a 1})', "x\n"),
+                             ('(task :b {} "B" {:test (do (print x) true)})', "x\n"),
+                             ('(task :b {} "B" {:depends [:a]} (print x))', "x\n")]:
             with self.subTest(task=task):
                 self.write("tasks.taro", f'(local x "x")\n{task}\n')
                 result = self.taro("task", "--quiet", "b")

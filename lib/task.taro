@@ -18,7 +18,8 @@
   (when (and (. forms at) (= (. forms at :kind) "string"))
     (set doc (. forms at :value))
     (set at (+ at 1))
-    (assert-compile (not (map? (. forms at))) "the options of a task come before its doc text" (. forms at)))
+    (assert-compile (or (map? first) (not (map? (. forms at))))
+                    "the options of a task come before its doc text" (. forms at)))
   (local body [])
   (for [i at (# forms)]
     (table.insert body (. forms i)))
