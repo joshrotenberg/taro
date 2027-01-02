@@ -53,3 +53,23 @@
   (testing "a cycle is found before anything runs"
     (pcall run "loop-a")
     (assert-eq 4 (# ran))))
+
+; Through register, which the macro calls: a task form that fails would stop this file from loading.
+(fn register [name: string options: any]
+  (library.register name "" options (fn [...: string] nil)))
+
+(deftest task-options
+  (local unknown ", known is :depends")
+  (fails-with (.. "the task typo has an unknown option :depend" unknown) register "typo" {:depend [:base]})
+  (fails-with (.. "the task both has an unknown option :after" unknown) register "both" {:depends [:base] :after [:base]})
+  (fails-with (.. "the task number has an unknown option 1" unknown) register "number" {1 :base})
+  (local message ":depends of the task str must be a list of names, such as [:a]")
+  (each [_ depends (ipairs [:base 1 true {:base true} [1] [:base 2] [:base nil :left] {2 :base}])]
+    (fails-with message register "str" {: depends}))
+  (testing "a task that is refused is not there"
+    (fails-with "no task named typo" plan "typo")
+    (fails-with "no task named str" plan "str"))
+  (testing "no dependencies"
+    (each [i options (ipairs [{} {:depends []} {:depends nil}])]
+      (register (.. "none-" (tostring i)) options)
+      (assert-eq [(.. "none-" (tostring i))] (names (plan (.. "none-" (tostring i))))))))

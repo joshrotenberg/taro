@@ -819,6 +819,19 @@ for line in sys.stdin:
         self.fails(["check", "--unsaved", "main.taro"], "main.taro:1:17: cannot find module ./other",
                    input=json.dumps({"main.taro": "(print (require :./other))\n"}))
 
+    def test_a_task_with_wrong_options_stops_the_file_from_loading(self):
+        for options, message in [
+            ("{:depend [:a]}", "the task typo has an unknown option :depend, known is :depends"),
+            ("{:depends :a}", ":depends of the task typo must be a list of names, such as [:a]"),
+        ]:
+            self.write("tasks.taro", f'(task :a "A" (print 1))\n\n  (task :typo {options} "T" (print 2))\n')
+            # Each way of loading the file, and a task that has nothing to do with the wrong one.
+            for command in [["tasks"], ["task", "a"], ["task", "typo"]]:
+                with self.subTest(options=options, command=command):
+                    result = self.taro(*command)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (1, "", f"tasks.taro:3:3: {message}\n"))
+
     def test_error_in_a_thread_is_as_under_lune(self):
         for thread in ['(t.spawn (fn [] (error "boom")))',
                        '(t.defer (fn [] (error "boom")))',
