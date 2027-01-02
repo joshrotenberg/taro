@@ -314,6 +314,9 @@ class CliTests(unittest.TestCase):
         self.put("src/helper.luau", "return 1\n")
         self.put("src/sub/deep.luau", "return 2\n")
         shutil.copytree(self.directory / "src", self.directory / "dist")
+        # The files keep their times. The directories get others, so that none is taken for one of src.
+        for name in ["dist", "dist/sub"]:
+            os.utime(self.directory / name, (1_000_000_000, 1_000_000_000))
         before = self.tree("src")
         for _ in range(2):
             result = self.taro("build", "src", "-o", "dist")
@@ -342,19 +345,70 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.lune("dist/main").stdout, f"{number}\n")
 
-    def test_build_into_the_input_keeps_its_luau_files(self):
-        self.put("shared.luau", "return 1\n")
+    def refuses_the_input(self, source, out):
+        """Runs `build source -o out`, and expects the refusal, and the source as it was."""
+        before = self.tree(source)
+        result = self.taro("build", source, "-o", out)
+        self.assertEqual((result.returncode, result.stderr.splitlines()),
+                         (1, [f"{Path(os.path.normpath(out)).as_posix()}: the output is the input directory; choose another path"]))
+        self.assertEqual(self.tree(source), before)
+
+    def test_build_refuses_the_input_directory_as_output(self):
         self.put("src/main.taro", "(print (require :./helper))\n")
         self.put("src/helper.luau", "return 1\n")
-        self.assertEqual(self.taro("build", "src", "-o", "src").returncode, 0)
-        self.assertEqual(self.bytes_of("src/helper.luau"), [b"return 1\n"])
-        self.assertEqual(self.lune("src/main").stdout, "1\n")
-        # A source that is a link stays one.
-        (self.directory / "src/main.luau").unlink()
-        self.layout(".", {}, [("soft", "shared.luau", "src/linked.luau")])
-        result = self.taro("build", "src", "-o", "src")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.directory / "src/linked.luau").is_symlink())
+        self.put("src/init.luau", 'return require("./src/main")\n')
+        self.put("src/sub/a.taro", "1\n")
+        for out in ["src", "src/", "./src", "src/sub/..", str(self.directory / "src")]:
+            with self.subTest(out=out):
+                # The paths show that these are one directory, so nothing is written to tell.
+                os.utime(self.directory / "src", (1_000_000_000, 1_000_000_000))
+                self.refuses_the_input("src", out)
+                self.assertEqual((self.directory / "src").stat().st_mtime, 1_000_000_000)
+        if (self.directory / "SRC").is_dir():  # a file system that ignores case
+            self.refuses_the_input("src", "SRC")
+        # The input is the directory taro runs in.
+        before = self.tree("src")
+        result = self.lune(CLI, "build", str(self.directory), "-o", ".")
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, ".: the output is the input directory; choose another path\n"))
+        self.assertEqual(self.tree("src"), before)
+
+    def test_build_refuses_a_link_to_the_input_directory_as_output(self):
+        self.layout(".", {"src/main.taro": "(print 1)\n"}, [("soft", "src", "linked")])
+        self.refuses_the_input("src", "linked")
+        self.refuses_the_input("linked", "src")
+
+    def test_build_into_a_directory_inside_the_input(self):
+        self.put("src/main.taro", "(print (require :./helper))\n")
+        self.put("src/helper.luau", "return 1\n")
+        for _ in range(2):
+            result = self.taro("build", "src", "-o", "src/out")
+            self.assertEqual((result.returncode, result.stderr), (0, "compiled 1 .taro file to src/out\n"))
+            self.assertEqual(sorted(self.tree("src/out")), ["helper.luau", "main.luau"])
+        self.assertEqual(self.lune("src/out/main").stdout, "1\n")
+
+    def test_build_into_a_directory_that_holds_the_input(self):
+        self.put("src/main.taro", "(print 5)\n")
+        for _ in range(2):
+            result = self.taro("build", "src", "-o", ".")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.lune("main").stdout, "5\n")
+
+    def test_build_into_a_copy_of_the_input(self):
+        self.put("src/main.taro", "(print (require :./sub/helper))\n")
+        self.put("src/sub/helper.luau", "return 1\n")
+        shutil.copytree(self.directory / "src", self.directory / "dist")
+        # A copy keeps its times, and another time tells it from the input for certain.
+        for name in ["dist", "dist/sub"]:
+            os.utime(self.directory / name, (1_000_000_000, 1_000_000_000))
+        for number in [1, 2]:
+            self.put("src/sub/helper.luau", f"return {number}\n")
+            before = self.tree("src")
+            result = self.taro("build", "src", "-o", "dist")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.tree("src"), before)
+            self.assertEqual(self.bytes_of("dist/sub/helper.luau"), [f"return {number}\n".encode()])
+            self.assertEqual(self.lune("dist/main").stdout, f"{number}\n")
 
     def test_build_and_print_write_to_a_device_and_a_pipe(self):
         if os.name != "nt" and os.geteuid() == 0:
