@@ -303,10 +303,13 @@ function deepSimple(node: Node): boolean
 	return true
 end
 
+-- The calls that a threading form expands to, whose items were not written as they stand.
+local threadCalls: {[Node]: boolean} = setmetatable({}, { __mode = "k" }) :: any
+
 -- (values a (values b c)) is (values a b c): as the last of two or more operands, a written
 -- (values ...) gives all its values. Any other form is given back.
 local function flattened(node: Node): Node
-	while isForm(node, "values") and #node.items > 2 do
+	while isForm(node, "values") and #node.items > 2 and not threadCalls[node] do
 		local last = node.items[#node.items]
 		if not (isForm(last, "values") and #last.items > 1) then
 			break
@@ -1979,7 +1982,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if last then
 			table.insert(call, value)
 		end
-		return { kind = "list", items = call, value = "", line = step.line, column = step.column }
+		local expanded: Node = { kind = "list", items = call, value = "", line = step.line, column = step.column }
+		threadCalls[expanded] = true
+		return expanded
 	end
 
 	-- Expand (-> x (f a) g) into (g (f x a)), and (->> x (f a) g) into (g (f a x)).

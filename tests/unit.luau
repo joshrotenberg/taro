@@ -813,6 +813,11 @@ do
 		"(values 3 (values 4)) (print 7)",
 		"(print (values :ok (-> 1 (values :ready))))",
 		"(local (a b c) (values :ok (-> 1 (values :ready))))",
+		-- The call that a thread expands to, though a values is then its last operand.
+		"(fn f [] (->> (values 1 2) (values 0)))",
+		"(fn f [] (-> 0 (values (values 1 2))))",
+		"(local (a b c) (-?>> (values 1 2) (values 0)))",
+		"(fn f [] (-?> 1 (->> (values (values 1 2)))))",
 	} do
 		rejects(source, "values with other than one value")
 	end
