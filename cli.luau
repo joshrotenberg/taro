@@ -456,9 +456,26 @@ local function attempt<T...>(f: () -> T..., cleanup: (() -> ())?): T...
 	return table.unpack(result, 2, result.n)
 end
 
--- The file of each chunk whose name is not its path: a REPL entry, or a module loaded again.
--- Code from before keeps its own chunk name, and so its own positions.
+-- The file of each chunk whose name is not its path: a REPL entry, a module loaded again, or one
+-- whose path is too long. Code from before keeps its own chunk name, and so its own positions.
 local chunkFiles: {[string]: string} = {}
+
+-- Luau cuts `[string "name"]` to 255 bytes, which leaves 244 for the name, and locateError does
+-- not know a cut one. A longer name gets a short one here, with the end of the path: a traceback
+-- and an error in a thread show it as it is. The number at its end tells two apart, and from a
+-- path: no .taro file has such a name.
+local shortened = 0
+local function chunkName(name: string): string
+	if #name <= 244 then
+		return name
+	end
+	shortened += 1
+	local tail = name:sub(-200)
+	-- From a folder on, or at least from the start of a character.
+	local short = ("...%s#%d"):format(tail:match("/.*$") or (tail:gsub("^[\128-\191]+", "")), shortened)
+	chunkFiles[short] = chunkFiles[name] or name
+	return short
+end
 
 -- Rewrites `[string "path"]:line:` in a runtime error to the .taro position of that line.
 local function locateError(message: string, maps: {[string]: any}): string
@@ -925,7 +942,7 @@ end
 -- .lua, so a script run through a #! line needs no extension. `chunk` names the chunk, by
 -- default as the file.
 loadFile = function(path: string, script: boolean?, chunk: string?): (...any) -> ...any
-	local name = chunk or path
+	local name = chunkName(chunk or path)
 	local code: string
 	if isTaro(path) or (script and not path:match("%.luau?$")) then
 		code, maps[name], loadedSources[name] = compile(path)
@@ -1814,6 +1831,18 @@ local function sameFile(first: string, second: string): boolean
 	return fileName(first) == fileName(second) and noted(directories, parent(second)) ~= nil
 end
 
+-- Whether two paths name one directory. Lune does not say which directory a path names, so two
+-- that look the same, with the same entries, modification time and creation time, are taken for
+-- one, as sameFile takes two files alike for one: a copy that keeps all three is refused too.
+local function sameDirectory(first: string, second: string): boolean
+	if Paths.absolute(first, workingDirectory) == Paths.absolute(second, workingDirectory) then
+		return true
+	end
+	local directories: {[string]: {{any}}} = {}
+	noted(directories, first, true)
+	return noted(directories, second) ~= nil
+end
+
 -- Every file below `root`, hidden ones too, but for those below the path of `out`. A directory that
 -- cannot be read holds none, and one that `root` is in is not entered: a link can lead back up.
 -- A link can make the output a directory of the source, which is then entered like any other.
@@ -1933,6 +1962,8 @@ end
 local function refuseSource(out: string)
 	if sameFile(input, out) then
 		exitWith(out .. ": the output is the input file; choose another path", 1)
+	elseif isDirectory and sameDirectory(input, out) then
+		exitWith(out .. ": the output is the input directory; choose another path", 1)
 	-- Windows drops the dots and spaces that end a name.
 	elseif not isDirectory and out:lower():gsub("[. ]+$", ""):match("%.taro$") then
 		exitWith(out .. ": an output that ends in .taro would be Taro source; choose another path", 1)
@@ -2036,7 +2067,7 @@ if command == "build" then
 		end
 		-- Where `out` is inside the directory that is built, which is not among its files.
 		local skipped = Paths.below(Paths.absolute(out, workingDirectory), Paths.absolute(input, workingDirectory))
-		for _, relative in walk(input, if skipped and skipped ~= "" then join(input, skipped) else out) do
+		for _, relative in walk(input, if skipped then join(input, skipped) else out) do
 			local source = join(input, relative)
 			if relative:match("%.taro$") then
 				placed[source] = luauName(relative)
@@ -2060,7 +2091,7 @@ if command == "build" then
 					return true
 				end
 			end
-			return skipped ~= nil and skipped ~= "" and Paths.below(within, skipped) ~= nil
+			return skipped ~= nil and Paths.below(within, skipped) ~= nil
 		end
 		local function follow(from: string, code: string, copied: boolean)
 			-- A module that binds require may call what it bound: nothing that it names is missing.
@@ -2157,23 +2188,17 @@ if command == "build" then
 				table.insert(stale, path)
 			end
 		end
-		-- An output that is the input directory is written to as it is.
-		local own: {[string]: {{any}}} = {}
-		noted(own, input, true)
-		local left: {[string]: boolean} = {}
-		if not noted(own, out) then
-			local writes: {{path: string, text: string}} = {}
-			for _, file in files do
-				table.insert(writes, { path = join(out, file.target), text = file.code })
-			end
-			left = unchanged(writes, stale, function(): {string}
-				local sources = sourcesRead()
-				for _, path in everyFile(input, out) do
-					table.insert(sources, path)
-				end
-				return sources
-			end)
+		local writes: {{path: string, text: string}} = {}
+		for _, file in files do
+			table.insert(writes, { path = join(out, file.target), text = file.code })
 		end
+		local left = unchanged(writes, stale, function(): {string}
+			local sources = sourcesRead()
+			for _, path in everyFile(input, out) do
+				table.insert(sources, path)
+			end
+			return sources
+		end)
 		for _, path in stale do
 			fs.removeFile(path)
 		end
@@ -2268,7 +2293,8 @@ local edges: {Aliases.Edge} = {}
 -- where `path` passes one. The code for the type checker holds more locals than the code that runs.
 local function checkLimits(path: string, code: string, map: any)
 	local function load(text: string, positions: any)
-		loadGenerated(text, { debugName = ('=[string "%s"]'):format(path), codegenEnabled = false }, { [path] = positions })
+		local name = chunkName(path)
+		loadGenerated(text, { debugName = ('=[string "%s"]'):format(name), codegenEnabled = false }, { [name] = positions })
 	end
 	if not pcall(load, code, map) then
 		load(compile(path))

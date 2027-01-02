@@ -314,6 +314,9 @@ class CliTests(unittest.TestCase):
         self.put("src/helper.luau", "return 1\n")
         self.put("src/sub/deep.luau", "return 2\n")
         shutil.copytree(self.directory / "src", self.directory / "dist")
+        # The files keep their times. The directories get others, so that none is taken for one of src.
+        for name in ["dist", "dist/sub"]:
+            os.utime(self.directory / name, (1_000_000_000, 1_000_000_000))
         before = self.tree("src")
         for _ in range(2):
             result = self.taro("build", "src", "-o", "dist")
@@ -342,19 +345,70 @@ class CliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.lune("dist/main").stdout, f"{number}\n")
 
-    def test_build_into_the_input_keeps_its_luau_files(self):
-        self.put("shared.luau", "return 1\n")
+    def refuses_the_input(self, source, out):
+        """Runs `build source -o out`, and expects the refusal, and the source as it was."""
+        before = self.tree(source)
+        result = self.taro("build", source, "-o", out)
+        self.assertEqual((result.returncode, result.stderr.splitlines()),
+                         (1, [f"{Path(os.path.normpath(out)).as_posix()}: the output is the input directory; choose another path"]))
+        self.assertEqual(self.tree(source), before)
+
+    def test_build_refuses_the_input_directory_as_output(self):
         self.put("src/main.taro", "(print (require :./helper))\n")
         self.put("src/helper.luau", "return 1\n")
-        self.assertEqual(self.taro("build", "src", "-o", "src").returncode, 0)
-        self.assertEqual(self.bytes_of("src/helper.luau"), [b"return 1\n"])
-        self.assertEqual(self.lune("src/main").stdout, "1\n")
-        # A source that is a link stays one.
-        (self.directory / "src/main.luau").unlink()
-        self.layout(".", {}, [("soft", "shared.luau", "src/linked.luau")])
-        result = self.taro("build", "src", "-o", "src")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.directory / "src/linked.luau").is_symlink())
+        self.put("src/init.luau", 'return require("./src/main")\n')
+        self.put("src/sub/a.taro", "1\n")
+        for out in ["src", "src/", "./src", "src/sub/..", str(self.directory / "src")]:
+            with self.subTest(out=out):
+                # The paths show that these are one directory, so nothing is written to tell.
+                os.utime(self.directory / "src", (1_000_000_000, 1_000_000_000))
+                self.refuses_the_input("src", out)
+                self.assertEqual((self.directory / "src").stat().st_mtime, 1_000_000_000)
+        if (self.directory / "SRC").is_dir():  # a file system that ignores case
+            self.refuses_the_input("src", "SRC")
+        # The input is the directory taro runs in.
+        before = self.tree("src")
+        result = self.lune(CLI, "build", str(self.directory), "-o", ".")
+        self.assertEqual((result.returncode, result.stderr),
+                         (1, ".: the output is the input directory; choose another path\n"))
+        self.assertEqual(self.tree("src"), before)
+
+    def test_build_refuses_a_link_to_the_input_directory_as_output(self):
+        self.layout(".", {"src/main.taro": "(print 1)\n"}, [("soft", "src", "linked")])
+        self.refuses_the_input("src", "linked")
+        self.refuses_the_input("linked", "src")
+
+    def test_build_into_a_directory_inside_the_input(self):
+        self.put("src/main.taro", "(print (require :./helper))\n")
+        self.put("src/helper.luau", "return 1\n")
+        for _ in range(2):
+            result = self.taro("build", "src", "-o", "src/out")
+            self.assertEqual((result.returncode, result.stderr), (0, "compiled 1 .taro file to src/out\n"))
+            self.assertEqual(sorted(self.tree("src/out")), ["helper.luau", "main.luau"])
+        self.assertEqual(self.lune("src/out/main").stdout, "1\n")
+
+    def test_build_into_a_directory_that_holds_the_input(self):
+        self.put("src/main.taro", "(print 5)\n")
+        for _ in range(2):
+            result = self.taro("build", "src", "-o", ".")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.lune("main").stdout, "5\n")
+
+    def test_build_into_a_copy_of_the_input(self):
+        self.put("src/main.taro", "(print (require :./sub/helper))\n")
+        self.put("src/sub/helper.luau", "return 1\n")
+        shutil.copytree(self.directory / "src", self.directory / "dist")
+        # A copy keeps its times, and another time tells it from the input for certain.
+        for name in ["dist", "dist/sub"]:
+            os.utime(self.directory / name, (1_000_000_000, 1_000_000_000))
+        for number in [1, 2]:
+            self.put("src/sub/helper.luau", f"return {number}\n")
+            before = self.tree("src")
+            result = self.taro("build", "src", "-o", "dist")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.tree("src"), before)
+            self.assertEqual(self.bytes_of("dist/sub/helper.luau"), [f"return {number}\n".encode()])
+            self.assertEqual(self.lune("dist/main").stdout, f"{number}\n")
 
     def test_build_and_print_write_to_a_device_and_a_pipe(self):
         if os.name != "nt" and os.geteuid() == 0:
@@ -709,6 +763,16 @@ class CliTests(unittest.TestCase):
                     "dist/config.luau": "return 42\n"})
         self.assertEqual(self.taro("build", "src/main.taro", "-o", "dist/main.luau").returncode, 0)
         self.assertEqual(self.lune("dist/main").stdout, "42\n")
+
+    def test_the_json_example_keeps_the_values_of_number_keys(self):
+        source = (ROOT / "examples/json.taro").read_text(encoding="utf-8")
+        encoder = source[:source.index("(print (encode")]
+        tables = ['{3 "x" 7 "y"}', '{1 nil 2 "x" :a 2}', '{2 "b" 1 "a"}', '{:a {10 "j" 9 "i"}}', "{}", "[]"]
+        self.write("main.taro", encoder + "".join(f"(print (encode {table}))\n" for table in tables))
+        result = self.taro("main.taro")
+        self.assertEqual((result.stderr, result.stdout.splitlines()), ("", [
+            '{"3":"x","7":"y"}', '{"2":"x","a":2}', '["a","b"]', '{"a":{"10":"j","9":"i"}}', "[]", "[]"]))
+        self.assertEqual(self.taro("check", "main.taro").stderr, "")
 
     # Enough of an MCP server for `add mcp`: the handshake, and the tools of tools.json.
     MCP_SERVER = """import json, sys
@@ -1516,6 +1580,62 @@ for line in sys.stdin:
         self.write("a_test.taro", head + "(deftest leaves (t.wait 0.1) (process.exit 3))\n")
         result = self.taro("test")
         self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 3))
+
+    # Folders that make a path of more than 300 bytes, each short enough for a file system.
+    DEEP = "/".join(["d" * 60] * 5)
+
+    def long_files(self, files):
+        try:
+            self.files(files)
+        except OSError as problem:
+            self.skipTest(f"the system refuses to make the file: {problem}")
+
+    def test_errors_in_a_file_with_a_long_path(self):
+        path = f"{self.DEEP}/main.taro"
+        raised = '(fn deep []\n  (print (debug.traceback))\n  (local (ok problem) (pcall (fn [] (error "caught"))))\n  (print problem)\n  (error "boom"))\n(deep)\n'
+        self.long_files({path: raised, "short.taro": raised,
+                         f"{self.DEEP}/dep.taro": '(error "in dep")\n',
+                         f"{self.DEEP}/plain.luau": 'local one = 1\nerror("in luau")\n',
+                         f"{self.DEEP}/uses.taro": "(require :./dep)\n",
+                         f"{self.DEEP}/uses_luau.taro": "(require :./plain)\n"})
+        short = self.taro("short.taro").stdout.splitlines()
+        result = self.taro(path)
+        self.assertEqual((result.returncode, result.stderr), (1, f"{path}:5:3: boom\n"))
+        lines = result.stdout.splitlines()
+        self.assertIn(f"{path}:3:37: caught", lines)
+        # A traceback has the lines of the Luau, as for any file, after a name that ends as the path does.
+        self.assertEqual(short[0], '[string "short.taro"]:3 function deep')
+        self.assertRegex(lines[0], r'^\[string "\.\.\./[d/]*/main\.taro#1"\]:3 function deep$')
+        for name, error in [("uses", "dep.taro:1:1: in dep"), ("uses_luau", "plain.luau:2: in luau")]:
+            with self.subTest(required=name):
+                self.assertEqual(self.taro(f"{self.DEEP}/{name}.taro").stderr, f"{self.DEEP}/{error}\n")
+
+    def test_a_failing_test_and_a_limit_in_a_file_with_a_long_path(self):
+        test, limit = f"{self.DEEP}/one_test.taro", f"{self.DEEP}/limit.taro"
+        self.long_files({
+            test: '(import-macros {: deftest} :@taro/test)\n(deftest one\n  (error "in a test"))\n',
+            limit: "(fn f []\n" + "".join(f"  (local a{i} (math.random))\n" for i in range(201))
+                   + "  [" + " ".join(f"a{i}" for i in range(201)) + "])\n(f)\n"})
+        result = self.taro("test", test)
+        self.assertEqual(result.stdout.splitlines()[:2], ["FAIL one", f"  {test}:3:3: in a test"])
+        result = self.taro("check", limit)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{limit}:202:3: too many locals in one function", result.stderr)
+
+    def test_the_longest_path_that_luau_keeps(self):
+        # Luau keeps 255 bytes of [string "name"]: 244 of the name.
+        for folder in ["d" * 60, "\u00e9" * 30]:
+            for size in [244, 245]:
+                with self.subTest(folder=folder[0], size=size):
+                    folders = f"{folder}/" * 3
+                    path = folders + "f" * (size - len(folders.encode()) - len(".taro")) + ".taro"
+                    self.assertEqual(len(path.encode()), size)
+                    self.long_files({path: '(print (debug.info 1 "s"))\n(error "boom")\n'})
+                    result = self.taro(path)
+                    self.assertEqual((result.returncode, result.stderr), (1, f"{path}:2:1: boom\n"))
+                    # Only the longer one gets another chunk name.
+                    self.assertEqual(result.stdout.startswith(f'[string "{path}"]'), size == 244, result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

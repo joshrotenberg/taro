@@ -1,0 +1,54 @@
+; The query and the forms that @taro/api writes, with a request that sends nothing.
+(import-macros {: deftest : testing : assert-eq} :@taro/test)
+(local net (require :@lune/net))
+(local api (require :@taro/api))
+(local http (require :@taro/http))
+
+; The request that a call of an endpoint makes.
+(fn request-of [endpoint: any args: any] -> any
+  (local send http.request)
+  (var made: any nil)
+  (set (. (:: http any) :request) (fn [given: any] (set made given) {:ok true :headers {} :body ""}))
+  (local (ok problem) (pcall api.call (api.client {:url "http://host"}) endpoint args))
+  (set (. (:: http any) :request) send)
+  (assert ok (tostring problem))
+  made)
+
+(fn decoded [text: string] -> string
+  (net.urlDecode text))
+
+(fn query [args: any] -> string
+  (local sent (request-of {:name "get" :method "GET" :path "/" :query [:a] :deep [:a]} args))
+  (decoded (pick-values 1 (string.gsub sent.url "^http://host/%??" ""))))
+
+(fn form [args: any whole: boolean?] -> string
+  (local sent (request-of {:name "post" :method "POST" :path "/" :body "form" : whole} args))
+  (decoded sent.body))
+
+(deftest number-keys-in-a-query
+  (assert-eq "a[5]=five" (query {:a {5 "five"}}))
+  (assert-eq "a[2]=x" (query {:a {1 nil 2 "x"}}))
+  (assert-eq "a[10]=j&a[9]=i&a[b]=c" (query {:a {9 "i" 10 "j" :b "c"}}))
+  (assert-eq "a[b][3]=x" (query {:a {:b {3 "x"}}})))
+
+(deftest number-keys-in-a-form
+  (assert-eq "a[5]=five" (form {:a {5 "five"}}))
+  (assert-eq "a[2]=x" (form {:a {1 nil 2 "x"}}))
+  (testing "the fields of the body itself"
+    (assert-eq "5=five&b=c" (form {:body {5 "five" :b "c"}} true))
+    (assert-eq "2=x" (form {:body {1 nil 2 "x"}} true))))
+
+; The names of the parts of a multipart body, each with what is in it.
+(fn parts [args: any] -> [string]
+  (local sent (request-of {:name "post" :method "POST" :path "/" :body "multipart" :whole true} args))
+  (icollect [name content (string.gmatch sent.body "name=\"([^\"]*)\"\r\n\r\n([^\r]*)\r\n")]
+    (.. (tostring name) "=" (tostring content))))
+
+(deftest number-keys-in-a-multipart-body
+  (assert-eq ["5=five" "b=c"] (parts {:body {5 "five" :b "c"}}))
+  (assert-eq ["2=x"] (parts {:body {1 nil 2 "x"}})))
+
+(deftest what-does-not-change
+  (assert-eq "a=x&a=y" (query {:a ["x" "y"]}))
+  (assert-eq "a=x&a=y&b[c]=d" (form {:a ["x" "y"] :b {:c "d"}}))
+  (assert-eq "a[0][n]=1" (form {:a [{:n 1}]})))

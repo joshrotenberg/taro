@@ -11,7 +11,7 @@
   (var count 0)
   (each [_ (pairs t)]
     (set count (+ count 1)))
-  (= count (# t)))
+  (faccumulate [whole true i 1 count] (and whole (~= nil (. t i)))))
 
 (fn encode [value: any] -> string
   (local kind (type value))
@@ -25,12 +25,12 @@
                   (do (each [_ item (ipairs value)]
                         (table.insert parts (encode item)))
                       (.. "[" (table.concat parts ",") "]"))
-                  (do (local keys: [string] [])
-                      (each [key (pairs value)]
-                        (table.insert keys (tostring key)))
-                      (table.sort keys)
-                      (each [_ key (ipairs keys)]
-                        (table.insert parts (.. (quote-string key) ":" (encode (. value key)))))
+                  ; A number key is not the string of it, so each value is kept with its key.
+                  (do (local fields: [{:key string :item any}]
+                        (icollect [key item (pairs value)] {:key (tostring key) : item}))
+                      (table.sort fields (fn [a: {:key string} b: {:key string}] (< a.key b.key)))
+                      (each [_ field (ipairs fields)]
+                        (table.insert parts (.. (quote-string field.key) ":" (encode field.item))))
                       (.. "{" (table.concat parts ",") "}"))))
     _ (error (.. "cannot encode a " kind))))
 
