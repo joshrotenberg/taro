@@ -227,8 +227,18 @@ end
 local function isFile(path: string): boolean
 	return unsaved[unsavedKey(path)] ~= nil or fs.isFile(path)
 end
+-- Each file that was read, which a build does not write over.
+local filesRead: {[string]: boolean} = {}
+
 local function readFile(path: string): string
+	filesRead[path] = true
 	return unsaved[unsavedKey(path)] or fs.readFile(path)
+end
+
+-- A file that taro wrote, as Windows tools may save it again: without their byte order mark and
+-- their \r\n line endings.
+local function asWritten(text: string): string
+	return (Reader.unmarked(text):gsub("\r\n", "\n"))
 end
 
 local function luauName(path: string): string
@@ -258,6 +268,16 @@ local function walk(root: string, skip: string?): {string}
 	return found
 end
 
+-- What `test` says of a path, such as fs.isDir. Below a file, where there is nothing, Lune raises an
+-- error in place of saying so.
+local function holds(test: (string) -> boolean, path: string): boolean
+	local read, found = pcall(test, path)
+	if not read and not tostring(found):find("os error 20)", 1, true) then
+		error(found, 0)
+	end
+	return read and found
+end
+
 -- The files that fmt and check work on: each file named, and the .taro files under each
 -- directory named, in order, each once. A path that does not exist ends the command, with `stop` if
 -- it is given.
@@ -273,13 +293,13 @@ local function taroFiles(roots: {string}, stop: ((message: string) -> ())?): {st
 	end
 	for _, root in roots do
 		root = trim(root)
-		if fs.isDir(root) then
+		if holds(fs.isDir, root) then
 			for _, relative in walk(root) do
 				if relative:match("%.taro$") then
 					add(join(root, relative))
 				end
 			end
-		elseif isFile(root) then
+		elseif holds(isFile, root) then
 			add(root)
 		else
 			local message = root .. ": no such file or directory"
@@ -311,7 +331,7 @@ local function library(path: string): string?
 		return bundledLibraries[name]
 	end
 	local file = join(libraryDirectory, name .. ".taro")
-	return if fs.isFile(file) then fs.readFile(file) else nil
+	return if fs.isFile(file) then readFile(file) else nil
 end
 
 -- Whether a module path holds Taro source: a .taro file or a library.
@@ -355,7 +375,7 @@ end
 local findAlias = Aliases.finder({
 	directory = workingDirectory,
 	isFile = fs.isFile,
-	readFile = fs.readFile,
+	readFile = readFile,
 	decodeJson = function(text: string): any
 		return serde.decode("json", text)
 	end,
@@ -1035,7 +1055,7 @@ if command == "add" and addsApi then
 	for _, name in if fs.isDir(directory) then fs.readDir(directory) else {} do
 		local path = join(directory, name)
 		if name:match("%.taro$") and fs.isFile(path) then
-			before[name] = fs.readFile(path)
+			before[name] = asWritten(fs.readFile(path))
 			table.insert(found, name)
 		end
 	end
@@ -1062,6 +1082,7 @@ if command == "add" and addsApi then
 	else
 		refuse("cannot read " .. from :: string)
 	end
+	text = Reader.unmarked(text)
 	-- JSON is YAML too, but much faster to read as JSON. Lune 0.10.4 reads a quoted "null", "true" or
 	-- "1" in YAML as if it had no quotes, so those get a mark that is taken off again.
 	local decoded, description: any
@@ -1158,7 +1179,7 @@ if command == "add" then
 		refuse(path .. " is not the name of a .taro file")
 	end
 	local readable, before = pcall(function(): string?
-		return if fs.isFile(path) then fs.readFile(path) else nil
+		return if fs.isFile(path) then asWritten(fs.readFile(path)) else nil
 	end)
 	if not readable then
 		refuse("cannot read " .. path)
@@ -1464,6 +1485,83 @@ if command == "eval" or command == "stdin" then
 	return
 end
 
+-- How long a test may stand in a coroutine.yield of its own before the run says where.
+local stuckAfter = 2
+
+-- One thread loads the files and runs the tests, so that what a file keeps under (coroutine.running)
+-- is the thread of its tests. handOver marks a resume with the next piece: a test may resume it too.
+local worker: thread? = nil
+local handOver = {}
+local function serve(mark: any, piece: any)
+	while true do
+		if mark == handOver then
+			piece()
+		end
+		mark, piece = coroutine.yield()
+	end
+end
+
+-- Runs `work` in that thread and gives what pcall gives of it. While the thread stands in a yield of
+-- the test's own, another raises an error, once: Lune prints it, and exits with 1 if the run ends there.
+local function watched(what: string, work: (...any) -> ...any, ...: any): (boolean, ...any)
+	local here, waits = coroutine.running(), false
+	local results: any, arguments = nil, table.pack(...)
+	if not worker or coroutine.status(worker) == "dead" then
+		worker = coroutine.create(serve)
+	end
+	local thread = worker :: thread
+	task.spawn(thread, handOver, function()
+		results = table.pack(pcall(work, table.unpack(arguments, 1, arguments.n)))
+		if waits then
+			task.defer(here) -- once the thread waits for its next piece
+		end
+	end)
+	if not results then
+		waits = true
+		task.spawn(function()
+			local since: number? = nil
+			while not results do
+				-- A thread that finishes sets its result first, so a dead one without was cancelled.
+				if coroutine.status(thread) == "dead" then
+					table.clear(loading) -- of the requires that it was in
+					pcall(function() loaded["@taro/test"]["reset-testing"]() end) -- and of testing
+					results = table.pack(false, "its thread was cancelled")
+					task.spawn(here)
+					return
+				end
+				local yields = coroutine.status(thread) == "suspended" and debug.info(thread, 0, "f") == coroutine.yield
+				if yields then
+					-- Not a call of Lune, which has this mark, nor within of @taro/mcp, which has a timer.
+					local source = debug.info(thread, 1, "s")
+					yields = source ~= "__mlua_async_poll"
+						and not (source == '[string "@taro/mcp"]' and debug.info(thread, 1, "n") == "within")
+				end
+				if not yields then
+					since = nil
+				elseif not since then
+					since = os.clock()
+				elseif os.clock() - since >= stuckAfter then
+					-- The place is the first frame of loaded code that is no library, where there is one.
+					local place, level = "", 1
+					repeat
+						local source, line = debug.info(thread, level, "sl")
+						level += 1
+						if source and source:find('^%[string "') and not source:find('^%[string "@taro/') then
+							place = ("%s:%d: "):format(source, line)
+						end
+					until place ~= "" or not source
+					task.spawn(error, locateError(("%s%s waits in coroutine.yield. Where nothing resumes it, the run ends here, and the tests after it do not run")
+						:format(place, what), maps), 0)
+					return
+				end
+				task.wait(0.05)
+			end
+		end)
+		coroutine.yield()
+	end
+	return table.unpack(results, 1, results.n)
+end
+
 if command == "test" and auto then
 	local autoTests = requireFrom("test")("@taro/auto")
 	local files = attempt(function()
@@ -1481,7 +1579,7 @@ if command == "test" and auto then
 		-- Nothing that another file did stays.
 		Trial.touched, Trial.schemas = nil, {}
 		table.clear(loaded)
-		local ok, module, cases, others = pcall(function(): (any, {Auto.Case}, {Auto.Skipped})
+		local ok, module, cases, others = watched("loading " .. file, function(): (any, {Auto.Case}, {Auto.Skipped})
 			local module = loadModule(file)
 			local cases, others = Auto.casesOf(file, fs.readFile(file), {
 				read = readModule,
@@ -1505,7 +1603,7 @@ if command == "test" and auto then
 				continue
 			end
 			local f = module[case.name]
-			local report = autoTests["test-function"](case, function(given: {any}, count: number): any
+			local reported, report = watched("a call of " .. case.name, autoTests["test-function"], case, function(given: {any}, count: number): any
 				Trial.touched, Trial.raised, Trial.left = nil, false, 5000000
 				local results = table.pack(pcall(f, table.unpack(given, 1, count)))
 				local ended = Trial.left :: number > 0
@@ -1520,6 +1618,9 @@ if command == "test" and auto then
 				local problem = results[2]
 				return { kind = if Trial.raised then "raised" else "failed", message = text(problem), results = {} }
 			end, firstSeed, 300)
+			if not reported then
+				error(report, 0)
+			end
 			if report.skipped then
 				table.insert(others, { name = case.name, reason = report.skipped })
 			else
@@ -1568,7 +1669,7 @@ if command == "test" then
 	local ran, failed, broken = 0, 0, 0
 	for _, file in files do
 		local first = #tests + 1
-		local loaded, problem = pcall(function()
+		local loaded, problem = watched("loading " .. file, function()
 			loadFile(file)()
 		end)
 		if not loaded then
@@ -1583,7 +1684,7 @@ if command == "test" then
 				continue
 			end
 			ran += 1
-			local ok, err = pcall(entry.test)
+			local ok, err = watched("the test " .. entry.name, entry.test)
 			if not ok then
 				failed += 1
 				stdio.write(("FAIL %s\n  %s\n"):format(entry.name, locateError(tostring(err), maps)))
@@ -1652,16 +1753,202 @@ if command == "task" or command == "tasks" then
 end
 
 local input = trim(given :: string)
-local isDirectory = fs.isDir(input)
+local isDirectory = holds(fs.isDir, input)
+
+-- Notes a directory in `set` by what is the same however its path is spelled, its times and what is
+-- in it, and gives the path under which it was noted before. `path` is noted where `note` is true.
+local function noted(set: {[string]: {{any}}}, path: string, note: boolean?): string?
+	-- fs.metadata of a device writes a panic to standard error.
+	if not holds(fs.isDir, path) then
+		return nil
+	end
+	local read, names, modified, created = pcall(function(): (string, any, any)
+		local metadata = fs.metadata(path)
+		local names = fs.readDir(path)
+		table.sort(names)
+		return table.concat(names, "/"), metadata.modifiedAt or false, metadata.createdAt or false
+	end)
+	if not read then
+		return nil
+	end
+	local bucket = set[names] or {}
+	for _, entry in bucket do
+		if entry[1] == modified and entry[2] == created then
+			return entry[3]
+		end
+	end
+	if note then
+		table.insert(bucket, { modified, created, path })
+		set[names] = bucket
+	end
+	return nil
+end
+
+local function fileName(path: string): string
+	return path:match("[^/]*$") :: string
+end
+
+-- Whether two paths name one file, whatever link leads to it. Lune does not say which file a path
+-- names, so files with the same times and contents are taken for one, as are files of one name in
+-- directories that look the same.
+local function sameFile(first: string, second: string): boolean
+	-- A path below a file is an error, and names no file. Lune writes a panic to standard error
+	-- where metadata meets a device or a pipe, so only files are asked for theirs.
+	local read, files = pcall(function(): boolean
+		return fs.isFile(first) and fs.isFile(second)
+	end)
+	if not read or not files then
+		return false
+	end
+	local compared, alike = pcall(function(): boolean
+		local one, other = fs.metadata(first), fs.metadata(second)
+		-- A DateTime is compared at the full precision of the file system.
+		return one.modifiedAt == other.modifiedAt and one.createdAt == other.createdAt
+			and fs.readFile(first) == fs.readFile(second)
+	end)
+	if compared and alike then
+		return true
+	end
+	local directories: {[string]: {{any}}} = {}
+	noted(directories, parent(first), true)
+	return fileName(first) == fileName(second) and noted(directories, parent(second)) ~= nil
+end
+
+-- Every file below `root`, hidden ones too, but for those below the path of `out`. A directory that
+-- cannot be read holds none, and one that `root` is in is not entered: a link can lead back up.
+-- A link can make the output a directory of the source, which is then entered like any other.
+local function everyFile(root: string, out: string): {string}
+	local skipped = Paths.absolute(out, workingDirectory)
+	local visited: {[string]: {{any}}} = {}
+	local above = Paths.absolute(root, workingDirectory)
+	while parent(above) ~= above and parent(above) ~= "." do
+		above = parent(above)
+		noted(visited, if above == "" then "/" else above, true)
+	end
+	local found: {string} = {}
+	local function visit(directory: string)
+		local listed, names = pcall(fs.readDir, directory)
+		if not listed or noted(visited, directory, true) then
+			return
+		end
+		for _, name in names do
+			local below = join(directory, name)
+			local read, deeper = pcall(fs.isDir, below)
+			if read and deeper then
+				if Paths.absolute(below, workingDirectory) ~= skipped then
+					visit(below)
+				end
+			else
+				table.insert(found, below)
+			end
+		end
+	end
+	visit(root)
+	return found
+end
+
+-- Decides, before anything is written or removed, what a build may do. It ends the command where
+-- a planned path is a file of the source whose bytes would change, and gives the planned files
+-- that hold their bytes already, which are left. `sources` is asked only where a file would change.
+local function unchanged(writes: {{path: string, text: string}}, removals: {string}, sources: () -> {string}): {[string]: boolean}
+	local left: {[string]: boolean} = {}
+	local changes: {{path: string, verb: string}} = {}
+	local function isThere(path: string): boolean
+		local read, found = pcall(fs.isFile, path)
+		return read and found
+	end
+	for _, file in writes do
+		-- Only a file is read: a device or a pipe is written to.
+		if isThere(file.path) then
+			local read, text = pcall(fs.readFile, file.path)
+			if read and text == file.text then
+				left[file.path] = true
+			else
+				table.insert(changes, { path = file.path, verb = "replace" })
+			end
+		end
+	end
+	for _, path in removals do
+		table.insert(changes, { path = path, verb = "remove" })
+	end
+	if #changes == 0 then
+		return left
+	end
+	local function modified(path: string): number
+		local read, at = pcall(function(): number
+			return fs.metadata(path).modifiedAt.unixTimestampMillis
+		end)
+		return if read then at else -1
+	end
+	local named: {[string]: {string}} = {}
+	local timed: {[number]: {string}} = {}
+	local listed = sources()
+	table.sort(listed)
+	for _, source in listed do
+		if not isThere(source) then
+			continue
+		end
+		local name, at = fileName(source), modified(source)
+		named[name] = named[name] or {}
+		table.insert(named[name], source)
+		timed[at] = timed[at] or {}
+		table.insert(timed[at], source)
+	end
+	for _, change in changes do
+		for _, candidates in { timed[modified(change.path)] or {}, named[fileName(change.path)] or {} } do
+			for _, source in candidates do
+				if sameFile(change.path, source) then
+					exitWith(("%s: the output would %s %s, a file of the source; choose another path")
+						:format(change.path, change.verb, source), 1)
+				end
+			end
+		end
+	end
+	return left
+end
+
+local function sourcesRead(): {string}
+	local sources: {string} = {}
+	for path in filesRead do
+		-- A .luaurc that a build wrote is output, wherever it is read from. One in the source
+		-- directory is found there as any file of it.
+		local read, text = pcall(fs.readFile, path)
+		if not (read and fileName(path) == ".luaurc" and Reader.unmarked(text):sub(1, #configMark) == configMark) then
+			table.insert(sources, path)
+		end
+	end
+	return sources
+end
+
+-- Writes the file of a build of one file, or of -c -o.
+local function writeOutput(path: string, text: string)
+	if not unchanged({ { path = path, text = text } }, {}, sourcesRead)[path] then
+		fs.writeDir(parent(path))
+		fs.writeFile(path, text)
+	end
+end
+
+-- Ends the command, before it writes, where the output would replace Taro source. A directory that
+-- is built writes into its output, whatever the name of that is.
+local function refuseSource(out: string)
+	if sameFile(input, out) then
+		exitWith(out .. ": the output is the input file; choose another path", 1)
+	-- Windows drops the dots and spaces that end a name.
+	elseif not isDirectory and out:lower():gsub("[. ]+$", ""):match("%.taro$") then
+		exitWith(out .. ": an output that ends in .taro would be Taro source; choose another path", 1)
+	end
+end
 
 if command == "print" then
+	if output then
+		refuseSource(trim(output))
+	end
 	local code = attempt(function()
 		return (compile(input))
 	end)
 	if output then
 		attempt(function()
-			fs.writeDir(parent(trim(output)))
-			fs.writeFile(trim(output), code)
+			writeOutput(trim(output), code)
 		end)
 	else
 		stdio.write(code)
@@ -1683,6 +1970,7 @@ end
 
 if command == "build" then
 	local out = trim(output :: string)
+	refuseSource(out)
 	-- `...` holds a script's arguments under `taro file.taro`, but Lune passes a file none.
 	local warnings: {string} = {}
 	-- The source and source map of each .taro module that is compiled, by its path.
@@ -1729,8 +2017,7 @@ if command == "build" then
 					error(("%s: requires %s; build its directory to include the library"):format(input, required), 0)
 				end
 			end
-			fs.writeDir(parent(out))
-			fs.writeFile(out, code)
+			writeOutput(out, code)
 			return 1
 		end
 		-- Compile everything before writing, so a compile error leaves no partial build.
@@ -1747,7 +2034,9 @@ if command == "build" then
 			origins[target] = source
 			table.insert(files, { path = source, target = target, code = code })
 		end
-		for _, relative in walk(input, out) do
+		-- Where `out` is inside the directory that is built, which is not among its files.
+		local skipped = Paths.below(Paths.absolute(out, workingDirectory), Paths.absolute(input, workingDirectory))
+		for _, relative in walk(input, if skipped and skipped ~= "" then join(input, skipped) else out) do
 			local source = join(input, relative)
 			if relative:match("%.taro$") then
 				placed[source] = luauName(relative)
@@ -1755,7 +2044,7 @@ if command == "build" then
 				count += 1
 			elseif relative:match("%.luau?$") then
 				placed[source] = relative
-				add(source, relative, fs.readFile(source))
+				add(source, relative, readFile(source))
 			end
 		end
 		-- The modules outside the directory that an alias reaches, and the requires that reach them.
@@ -1764,8 +2053,6 @@ if command == "build" then
 		local reached: {[string]: boolean} = {}
 		-- Libraries the output requires go in out/.taro, reached through an alias in out/.luaurc.
 		local libraries: {[string]: boolean} = {}
-		-- Where `out` is inside the directory that is built, which walk leaves out.
-		local skipped = Paths.below(Paths.absolute(out, workingDirectory), Paths.absolute(input, workingDirectory))
 		-- Whether walk leaves out a file, by its path below `input`: one that is hidden, or in `out`.
 		local function leftOut(within: string): boolean
 			for _, part in within:split("/") do
@@ -1815,7 +2102,7 @@ if command == "build" then
 					table.insert(edges, { from = from, required = required, to = path, alias = alias })
 					if not placed[path] and not reached[path] then
 						reached[path] = true
-						table.insert(copies, { path = path, code = if isTaro(path) then compileScript(path) else fs.readFile(path) })
+						table.insert(copies, { path = path, code = if isTaro(path) then compileScript(path) else readFile(path) })
 					end
 				end
 			end
@@ -1859,7 +2146,7 @@ if command == "build" then
 			local target = join(directory, ".luaurc")
 			local path = join(out, target)
 			local aliases = configs[directory]
-			local text = if fs.isFile(path) then fs.readFile(path) else nil
+			local text = if fs.isFile(path) then asWritten(fs.readFile(path)) else nil
 			-- Taro 0.2.0 wrote this file without the first line.
 			local written = text and (text:sub(1, #configMark) == configMark or text == '{"aliases": {"taro": "./.taro"}}\n')
 			if aliases and text and not written then
@@ -1870,12 +2157,32 @@ if command == "build" then
 				table.insert(stale, path)
 			end
 		end
+		-- An output that is the input directory is written to as it is.
+		local own: {[string]: {{any}}} = {}
+		noted(own, input, true)
+		local left: {[string]: boolean} = {}
+		if not noted(own, out) then
+			local writes: {{path: string, text: string}} = {}
+			for _, file in files do
+				table.insert(writes, { path = join(out, file.target), text = file.code })
+			end
+			left = unchanged(writes, stale, function(): {string}
+				local sources = sourcesRead()
+				for _, path in everyFile(input, out) do
+					table.insert(sources, path)
+				end
+				return sources
+			end)
+		end
 		for _, path in stale do
 			fs.removeFile(path)
 		end
 		for _, file in files do
-			fs.writeDir(parent(join(out, file.target)))
-			fs.writeFile(join(out, file.target), file.code)
+			local target = join(out, file.target)
+			if not left[target] then
+				fs.writeDir(parent(target))
+				fs.writeFile(target, file.code)
+			end
 		end
 		return count
 	end)
@@ -1911,6 +2218,25 @@ local function finish(code: number, failure: string?): never
 	return process.exit(code)
 end
 
+-- The given files, for a check that ends before it reads them: none of them is checked. A path
+-- that does not exist, or that cannot be listed, stays as it is.
+local function givenFiles(): {string}
+	local files: {string} = {}
+	for _, root in paths do
+		root = trim(root)
+		-- An error here would take the place of the failure that ends the check.
+		local listed, found = pcall(function(): {string}
+			return if fs.isDir(root) then taroFiles({ root }) else { root }
+		end)
+		for _, path in if listed then found else { root } do
+			if not table.find(files, path) then
+				table.insert(files, path)
+			end
+		end
+	end
+	return files
+end
+
 if readsUnsaved then
 	local decoded, texts = pcall(serde.decode, "json", stdio.readToEnd())
 	local valid = decoded and type(texts) == "table"
@@ -1921,11 +2247,13 @@ if readsUnsaved then
 		end
 	end
 	if not valid then
+		unchecked = givenFiles()
 		finish(2, "taro check --unsaved reads a JSON object of paths and texts from standard input")
 	end
 end
 
 local seeds = taroFiles(paths, function(message)
+	unchecked = givenFiles()
 	finish(1, message)
 end)
 if #seeds == 0 then
@@ -2167,7 +2495,8 @@ settle(function()
 			if fs.isFile(file) then
 				mirror = join(mirror, "config")
 				fs.writeDir(mirror)
-				fs.writeFile(join(mirror, name), fs.readFile(file))
+				-- luau-analyze does not read one that starts with a byte order mark.
+				fs.writeFile(join(mirror, name), Reader.unmarked(fs.readFile(file)))
 			end
 		end
 	end

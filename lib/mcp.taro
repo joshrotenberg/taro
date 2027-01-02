@@ -36,12 +36,16 @@
 (local modern-version "2026-07-28")
 (local legacy-version "2025-06-18")
 
-; Runs `work` and gives what it gives, or nil and true where `deadline` passes first. Its thread then
-; stays behind, since Lune cannot stop a read or a request. Lune does not exit before the time of a
-; delayed thread is up, even a cancelled one, so the limit is a loop of short waits.
-(fn within [deadline: number work: (-> [] any)] -> (values any boolean)
+; Runs `work` and gives what it gives, or nil and true where `deadline` passes first. `work` gets a
+; function that says whether that has happened, to end sooner. Its thread then
+; goes on, since Lune cannot stop a read or a request, and what it gives or raises later is dropped.
+; It is not cancelled: Lune 0.10 never exits where a garbage collection drops the wait of a cancelled
+; thread. Lune does not exit before the time of a delayed thread is up, even a cancelled one, so the
+; limit is a loop of short waits.
+(fn within [deadline: number work: (-> [(-> [] boolean)] any)] -> (values any boolean)
   (local here (coroutine.running))
   (var result: any nil)
+  (var failed false)
   (var done false)
   (var late false)
   (var waiting false)
@@ -50,19 +54,22 @@
       (set done true)
       (when waiting (task.spawn here)))
     nil)
-  (local worker (task.spawn (fn []
-                              (local given (work))
-                              (when (not done) (set result given))
-                              (finish))))
+  (task.spawn (fn []
+                (local (ran given) (pcall work (fn [] done)))
+                (when (not done)
+                  (set failed (not ran))
+                  (set result given))
+                (finish)))
   (when (not done)
     (task.spawn (fn []
                   (while (not done)
-                    (if (> (os.clock) deadline) (do (set late true) (task.cancel worker) (finish))
+                    (if (> (os.clock) deadline) (do (set late true) (finish))
                         (task.wait 0.05)))
                   nil))
     (when (not done)
       (set waiting true)
       (coroutine.yield)))
+  (when failed (error result 0))
   (values result late))
 
 ; The JSON value in a line, or nil where it is something else, such as a log message.
@@ -260,8 +267,9 @@ wait \"$last\"
     (when era.session (set headers.mcp-session-id era.session))
     (when body (set headers.content-type "application/json"))
     (local (answer late)
-      (within deadline (fn []
-                         (local (ok given) (pcall http.request {:url server.url : method :headers (:: headers any) : body}))
+      (within deadline (fn [gone: (| (-> [] boolean) nil)]
+                         (local asked: http.Request {:url server.url : method :headers (:: headers any) : body :stop gone})
+                         (local (ok given) (pcall http.request asked))
                          (if ok given (:: {:problem (. (string.split (tostring given) "\n") 1)} any)))))
     (when late (expired))
     (when answer.problem

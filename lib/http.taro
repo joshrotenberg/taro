@@ -7,7 +7,13 @@
 
 (local net (require :@lune/net))
 
-(export-type Request {:url string :method string :headers {[string] string} :body string?})
+; A request that no one stops, as most are written.
+(type-alias Plain {:url string :method string :headers {[string] string} :body string?})
+
+; `stop` says that nobody waits for the answer any more: it is then read no further, and the request
+; ends as it may, with an error or with the part that has come. Only http:// requests ask it.
+(export-type Request
+  {:url string :method string :headers {[string] string} :body string? :stop (| (-> [] boolean) nil)})
 ; `headers` has the names in lower case.
 (export-type Answer {:status number :message string :ok boolean :headers {[string] string} :body string})
 
@@ -48,7 +54,7 @@
   (stream:write (.. (table.concat lines "\r\n") "\r\n\r\n" (or given.body "")))
   ; Adds what comes next to `text`, or gives nil at the end of the answer.
   (fn more [text: string] -> string?
-    (local chunk (stream:read 65536))
+    (local chunk (if (and given.stop (given.stop)) nil (stream:read 65536)))
     (if (or (= nil chunk) (= chunk "")) nil (.. text (:: chunk string))))
   (fn cut [] -> never
     (pcall (fn [] (stream:close)))
@@ -97,9 +103,12 @@
     (set message (.. message " to " (tostring headers.location))))
   (answer-of status message headers (:: body string)))
 
-(fn request [given: Request] -> Answer
+(fn request [given: Plain] -> Answer
   "Sends a request and gives the answer, whatever its status. Raises an error where there is none."
-  (if (string.find given.url "^[Hh][Tt][Tt][Pp]:") (plain-request given)
+  ; It takes a Request too. The type names the shape without `stop`, since a table that a caller
+  ; writes out without that field does not check as a Request.
+  (local full: Request (:: given any))
+  (if (string.find given.url "^[Hh][Tt][Tt][Pp]:") (plain-request full)
       (let [got (net.request (:: given any))]
         (answer-of got.statusCode got.statusMessage (:: got.headers any) got.body))))
 

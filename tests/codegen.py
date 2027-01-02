@@ -2585,7 +2585,7 @@ class CodegenTests(unittest.TestCase):
             self.assertEqual(files, [f"src/{name}.taro" for name in ["all", *names]])
 
         self.assertEqual(self.check_json("missing"), (1, {
-            "diagnostics": [], "unchecked": [], "failure": "missing: no such file or directory"}))
+            "diagnostics": [], "unchecked": ["missing"], "failure": "missing: no such file or directory"}))
 
     def test_every_error(self):
         # All compile errors of a file at once, from each command that compiles (#214).
