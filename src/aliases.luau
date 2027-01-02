@@ -84,7 +84,7 @@ local function finder(host: Host): (from: string, required: string) -> Alias?
 		local file = directory .. "/.luaurc"
 		if host.isFile(file) then
 			local read, content = pcall(function(): any
-				return host.decodeJson(plainJson(host.readFile(file)))
+				return host.decodeJson(plainJson(Reader.unmarked(host.readFile(file))))
 			end)
 			if not read then
 				error(file .. ": " .. tostring(content):split("\n")[1], 0)

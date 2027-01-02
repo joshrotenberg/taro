@@ -109,6 +109,10 @@
   (when (not ok)
     (error err 0)))
 
+(fn reset-testing []
+  "Forgets the descriptions of the testing forms that did not end. For `taro test`."
+  (table.clear descriptions))
+
 (fn eq [expected: any actual: any message: string?]
   "Fails unless actual equals expected, comparing tables by their contents."
   (when (not (equal? expected actual))
@@ -143,4 +147,4 @@
           (set text (.. text " " (view (. packed i)))))
         (fail message (.. "expected a match for " pattern ", got " text ")")))))
 
-{: view : equal? : eq : ne : truthy : falsy : no-match : no-match-values : register : run-testing : tests}
+{: view : equal? : eq : ne : truthy : falsy : no-match : no-match-values : register : run-testing : reset-testing : tests}

@@ -235,6 +235,12 @@ local function readFile(path: string): string
 	return unsaved[unsavedKey(path)] or fs.readFile(path)
 end
 
+-- A file that taro wrote, as Windows tools may save it again: without their byte order mark and
+-- their \r\n line endings.
+local function asWritten(text: string): string
+	return (Reader.unmarked(text):gsub("\r\n", "\n"))
+end
+
 local function luauName(path: string): string
 	return (path:gsub("%.taro$", ".luau"))
 end
@@ -1049,7 +1055,7 @@ if command == "add" and addsApi then
 	for _, name in if fs.isDir(directory) then fs.readDir(directory) else {} do
 		local path = join(directory, name)
 		if name:match("%.taro$") and fs.isFile(path) then
-			before[name] = fs.readFile(path)
+			before[name] = asWritten(fs.readFile(path))
 			table.insert(found, name)
 		end
 	end
@@ -1076,6 +1082,7 @@ if command == "add" and addsApi then
 	else
 		refuse("cannot read " .. from :: string)
 	end
+	text = Reader.unmarked(text)
 	-- JSON is YAML too, but much faster to read as JSON. Lune 0.10.4 reads a quoted "null", "true" or
 	-- "1" in YAML as if it had no quotes, so those get a mark that is taken off again.
 	local decoded, description: any
@@ -1172,7 +1179,7 @@ if command == "add" then
 		refuse(path .. " is not the name of a .taro file")
 	end
 	local readable, before = pcall(function(): string?
-		return if fs.isFile(path) then fs.readFile(path) else nil
+		return if fs.isFile(path) then asWritten(fs.readFile(path)) else nil
 	end)
 	if not readable then
 		refuse("cannot read " .. path)
@@ -1478,6 +1485,83 @@ if command == "eval" or command == "stdin" then
 	return
 end
 
+-- How long a test may stand in a coroutine.yield of its own before the run says where.
+local stuckAfter = 2
+
+-- One thread loads the files and runs the tests, so that what a file keeps under (coroutine.running)
+-- is the thread of its tests. handOver marks a resume with the next piece: a test may resume it too.
+local worker: thread? = nil
+local handOver = {}
+local function serve(mark: any, piece: any)
+	while true do
+		if mark == handOver then
+			piece()
+		end
+		mark, piece = coroutine.yield()
+	end
+end
+
+-- Runs `work` in that thread and gives what pcall gives of it. While the thread stands in a yield of
+-- the test's own, another raises an error, once: Lune prints it, and exits with 1 if the run ends there.
+local function watched(what: string, work: (...any) -> ...any, ...: any): (boolean, ...any)
+	local here, waits = coroutine.running(), false
+	local results: any, arguments = nil, table.pack(...)
+	if not worker or coroutine.status(worker) == "dead" then
+		worker = coroutine.create(serve)
+	end
+	local thread = worker :: thread
+	task.spawn(thread, handOver, function()
+		results = table.pack(pcall(work, table.unpack(arguments, 1, arguments.n)))
+		if waits then
+			task.defer(here) -- once the thread waits for its next piece
+		end
+	end)
+	if not results then
+		waits = true
+		task.spawn(function()
+			local since: number? = nil
+			while not results do
+				-- A thread that finishes sets its result first, so a dead one without was cancelled.
+				if coroutine.status(thread) == "dead" then
+					table.clear(loading) -- of the requires that it was in
+					pcall(function() loaded["@taro/test"]["reset-testing"]() end) -- and of testing
+					results = table.pack(false, "its thread was cancelled")
+					task.spawn(here)
+					return
+				end
+				local yields = coroutine.status(thread) == "suspended" and debug.info(thread, 0, "f") == coroutine.yield
+				if yields then
+					-- Not a call of Lune, which has this mark, nor within of @taro/mcp, which has a timer.
+					local source = debug.info(thread, 1, "s")
+					yields = source ~= "__mlua_async_poll"
+						and not (source == '[string "@taro/mcp"]' and debug.info(thread, 1, "n") == "within")
+				end
+				if not yields then
+					since = nil
+				elseif not since then
+					since = os.clock()
+				elseif os.clock() - since >= stuckAfter then
+					-- The place is the first frame of loaded code that is no library, where there is one.
+					local place, level = "", 1
+					repeat
+						local source, line = debug.info(thread, level, "sl")
+						level += 1
+						if source and source:find('^%[string "') and not source:find('^%[string "@taro/') then
+							place = ("%s:%d: "):format(source, line)
+						end
+					until place ~= "" or not source
+					task.spawn(error, locateError(("%s%s waits in coroutine.yield. Where nothing resumes it, the run ends here, and the tests after it do not run")
+						:format(place, what), maps), 0)
+					return
+				end
+				task.wait(0.05)
+			end
+		end)
+		coroutine.yield()
+	end
+	return table.unpack(results, 1, results.n)
+end
+
 if command == "test" and auto then
 	local autoTests = requireFrom("test")("@taro/auto")
 	local files = attempt(function()
@@ -1495,7 +1579,7 @@ if command == "test" and auto then
 		-- Nothing that another file did stays.
 		Trial.touched, Trial.schemas = nil, {}
 		table.clear(loaded)
-		local ok, module, cases, others = pcall(function(): (any, {Auto.Case}, {Auto.Skipped})
+		local ok, module, cases, others = watched("loading " .. file, function(): (any, {Auto.Case}, {Auto.Skipped})
 			local module = loadModule(file)
 			local cases, others = Auto.casesOf(file, fs.readFile(file), {
 				read = readModule,
@@ -1519,7 +1603,7 @@ if command == "test" and auto then
 				continue
 			end
 			local f = module[case.name]
-			local report = autoTests["test-function"](case, function(given: {any}, count: number): any
+			local reported, report = watched("a call of " .. case.name, autoTests["test-function"], case, function(given: {any}, count: number): any
 				Trial.touched, Trial.raised, Trial.left = nil, false, 5000000
 				local results = table.pack(pcall(f, table.unpack(given, 1, count)))
 				local ended = Trial.left :: number > 0
@@ -1534,6 +1618,9 @@ if command == "test" and auto then
 				local problem = results[2]
 				return { kind = if Trial.raised then "raised" else "failed", message = text(problem), results = {} }
 			end, firstSeed, 300)
+			if not reported then
+				error(report, 0)
+			end
 			if report.skipped then
 				table.insert(others, { name = case.name, reason = report.skipped })
 			else
@@ -1582,7 +1669,7 @@ if command == "test" then
 	local ran, failed, broken = 0, 0, 0
 	for _, file in files do
 		local first = #tests + 1
-		local loaded, problem = pcall(function()
+		local loaded, problem = watched("loading " .. file, function()
 			loadFile(file)()
 		end)
 		if not loaded then
@@ -1597,7 +1684,7 @@ if command == "test" then
 				continue
 			end
 			ran += 1
-			local ok, err = pcall(entry.test)
+			local ok, err = watched("the test " .. entry.name, entry.test)
 			if not ok then
 				failed += 1
 				stdio.write(("FAIL %s\n  %s\n"):format(entry.name, locateError(tostring(err), maps)))
@@ -1826,7 +1913,7 @@ local function sourcesRead(): {string}
 		-- A .luaurc that a build wrote is output, wherever it is read from. One in the source
 		-- directory is found there as any file of it.
 		local read, text = pcall(fs.readFile, path)
-		if not (read and fileName(path) == ".luaurc" and text:sub(1, #configMark) == configMark) then
+		if not (read and fileName(path) == ".luaurc" and Reader.unmarked(text):sub(1, #configMark) == configMark) then
 			table.insert(sources, path)
 		end
 	end
@@ -2059,7 +2146,7 @@ if command == "build" then
 			local target = join(directory, ".luaurc")
 			local path = join(out, target)
 			local aliases = configs[directory]
-			local text = if fs.isFile(path) then fs.readFile(path) else nil
+			local text = if fs.isFile(path) then asWritten(fs.readFile(path)) else nil
 			-- Taro 0.2.0 wrote this file without the first line.
 			local written = text and (text:sub(1, #configMark) == configMark or text == '{"aliases": {"taro": "./.taro"}}\n')
 			if aliases and text and not written then
@@ -2408,7 +2495,8 @@ settle(function()
 			if fs.isFile(file) then
 				mirror = join(mirror, "config")
 				fs.writeDir(mirror)
-				fs.writeFile(join(mirror, name), fs.readFile(file))
+				-- luau-analyze does not read one that starts with a byte order mark.
+				fs.writeFile(join(mirror, name), Reader.unmarked(fs.readFile(file)))
 			end
 		end
 	end
