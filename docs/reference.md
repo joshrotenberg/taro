@@ -55,6 +55,8 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro guide` | Print [Taro on one page](guide.md), for a coding agent or a person, with links to this reference for the same version |
 | `taro --version` | Print the version |
 
+`build` and `-c` do not write an output that is the input file, and for one file, not one whose name ends in `.taro`. They write nothing and report an error where the output would change a file of the source, also one reached through a link. For a directory, that is every file in it and each file that the build reads, but not the files in the output directory itself, also where that is inside the source. So `taro build src -o src` writes over what is at its output paths, such as a file in `src/.taro`. For one file, it is only what the build reads, so a `.luau` module that the input requires, or a module that only another module requires, can be written over.
+
 A command name wins over a file of the same name: `taro test` runs the tests, while `taro ./test` runs a file named `test`. The file to run is compiled as Taro whatever its extension, unless it ends in `.luau` or `.lua`. Each command except `fmt`, `new`, `guide` and `--version` takes `--native`, before the file. `test` also takes `--match text`, which runs only the tests whose names contain `text`. Errors and diagnostics go to stderr.
 
 A file can start with a `#!` line, which the compiler and the formatter skip, so a script can run directly:
@@ -66,6 +68,8 @@ A file can start with a `#!` line, which the compiler and the formatter skip, so
 
 After `chmod +x hello`, `./hello a b` prints `hello a b`. Script arguments arrive in `...`, and [`(script-args)`](#scripts) gives them as an array; Lune's `process.args` holds `taro`'s own arguments, starting with the script's path. In a file that `taro build` made, `...` is empty, so a script that is also built reads `(script-args)`. `build` warns about each module that uses `...` outside a function. To include `@taro/script`, build the script's directory, not the file alone.
 
+A UTF-8 byte order mark at the start of a file is skipped, also before a `#!` line. Positions do not count it, and `taro fmt` leaves it out.
+
 Running a file loads the program with Lune's `@lune/luau`. A relative `require` loads a `.taro` module, compiled on first use, or a `.luau` or `.lua` module, resolved as `check` resolves them. Each module loads once. Other requires, such as `@lune/fs`, go to Lune. Taro code runs as native code where Lune supports it. A `.luau` or `.lua` module does not, and neither does a module that names `getfenv` or `setfenv`: these get an environment of their own, which keeps the globals they assign to themselves and makes Luau run them several times slower. A runtime error reports the `.taro` line of the statement that raised it, and the exit code is 1. An error message that the program catches with `pcall` or `xpcall` names that line too, such as `main.taro:4:14: attempt to concatenate string with nil`, under `taro file.taro`, `-e`, `test` and `task`; an error value that is not a string is passed on unchanged. Code that `build` writes runs without the `.taro` positions, so there its messages hold lines of the generated Luau.
 
 Lune's libraries `fs`, `process`, `net`, `serde`, `stdio`, `regex` and `datetime` need no `require`. A module that uses one of these names without binding it starts with the require, such as `local fs = require("@lune/fs")`, in every command, so `check` types the calls and `build` output runs in Lune. A local or parameter of the same name takes precedence:
@@ -74,6 +78,16 @@ Lune's libraries `fs`, `process`, `net`, `serde`, `stdio`, `regex` and `datetime
 (each [_ name (ipairs (fs.readDir "."))]
   (print name))
 (print (serde.encode :json {:args process.args}))
+```
+
+Lune's `task` library does need `(require :@lune/task)`. In `tasks.taro`, where `task` defines a task, bind it to another name, such as `threads`. Do not stop a thread that waits with `task.cancel`: Lune 0.10 may then never exit. Let the thread end by itself, with a variable that it checks. `(process.exit)` ends a program in which threads still wait.
+
+```clojure
+(local task (require :@lune/task))
+(var stop false)
+(task.spawn (fn [] (while (not stop) (print "tick") (task.wait 0.1)) nil))
+(task.wait 0.35)
+(set stop true)
 ```
 
 A JSON `null` is read as `nil`, and Lune's `serde` has no value that stands for it:
@@ -130,6 +144,10 @@ An error that would only follow from another is left out, so a mistake can show 
 - **Macros.** Where a macro has an error, its calls are not checked.
 
 The search stops at 1,000 errors. A terminal shows the first 50 of a file and how many more were found, and [`--json`](#check-results-as-json) gives all of them. Errors that a program raises while it runs still come one at a time.
+
+`check` and `build` report a `require` of a module that does not exist as `file:line:column: cannot find module name`, at the name; where a macro makes the `require`, the position is that of the macro call. `build` also reports a relative path that leaves the directory it builds, and then writes nothing; a build of one file also takes a module that is beside the output. Neither looks at `(pcall require path)`, so that is how to require a module that may be missing, and neither gives these reports for a module that binds the name `require`. A name that is not written out, as in `(require name)`, is for `check` to report. `build` does not check the requires of Luau modules.
+
+A build of one file does not compile the modules that it requires. Where such a module is a `.taro` file, build the directory, or put the Luau module beside the output.
 
 ### Check results as JSON
 
@@ -356,6 +374,8 @@ Turn a call that it reports into a test, or make the types say what the function
 - **Skipped:** functions with a parameter that has no type or is `any`, that take a table holding functions, or whose types a type function works out.
 - **Nothing outside is touched:** the code runs without `@lune/fs`, `@lune/process`, `@lune/net` and every other module but `@lune/serde`, `@lune/regex` and `@lune/datetime`, and without `getfenv`. This holds for the modules it requires too, and for the code that runs when a module loads. A function that asks for more is skipped, and `print` prints nothing.
 - **Does not end** means more than 5,000,000 turns of loops and calls of functions, counted in Taro code. A loop in a `.luau` module is not counted.
+
+A value that no clause of a `case` or `match` matches is such an error, where the function's result type makes it one.
 
 The arguments are the same in each run. `--seed 2` gives others, and `--match` takes functions whose names contain a text. The exit code is 1 if a call failed, a file did not load or no function was called.
 
@@ -741,7 +761,7 @@ The module holds the address and not the headers, so a program gives them:
 | `:env`, `:cwd` | For a command: environment variables to add, and the directory to start the server in |
 | `:url` | For an address: the one to use in place of that in the module |
 | `:headers` | For an address: headers to send with each request, such as `authorization` |
-| `:timeout` | Seconds to wait for each answer, 60 unless given |
+| `:timeout` | Seconds to wait for each answer, 60 unless given. A timeout that nothing catches ends a program that `taro` runs, at once. After a caught timeout the program can keep running, except under `taro test`, which ends when its tests have run. A file that `build` wrote can also keep running after an uncaught one. This happens while a server at an address sends nothing and holds the connection, while an `https://` server has not completed its answer, and, except on Windows, while a process that a stdio server started holds the server's error output. `(process.exit)` ends the program |
 
 Run `taro add mcp src/files.taro` again, without the command, when the server has changed. It asks the same server, writes the module again and shows what differs:
 
