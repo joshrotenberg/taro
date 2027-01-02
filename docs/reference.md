@@ -55,7 +55,7 @@ The `taro` executable from a release and `lune run cli.luau` from a checkout tak
 | `taro guide` | Print [Taro on one page](guide.md), for a coding agent or a person, with links to this reference for the same version |
 | `taro --version` | Print the version |
 
-`build` and `-c` do not write an output that is the input file, and for one file, not one whose name ends in `.taro`. They write nothing and report an error where the output would change a file of the source, also one reached through a link. For a directory, that is every file in it and each file that the build reads, but not the files in the output directory itself, also where that is inside the source. So `taro build src -o src` writes over what is at its output paths, such as a file in `src/.taro`. For one file, it is only what the build reads, so a `.luau` module that the input requires, or a module that only another module requires, can be written over.
+`build` and `-c` do not write an output that is the input file, and for one file, not one whose name ends in `.taro`. They write nothing and report an error where the output would change a file of the source. For a directory, those are the files that the build reads and every file that a path in the directory reaches, also through a link, without going into the output directory. For one file, it is only what the build reads, so a `.luau` module that the input requires, or a module that only another module requires, can be written over.
 
 A command name wins over a file of the same name: `taro test` runs the tests, while `taro ./test` runs a file named `test`. The file to run is compiled as Taro whatever its extension, unless it ends in `.luau` or `.lua`. Each command except `fmt`, `new`, `guide` and `--version` takes `--native`, before the file. `test` also takes `--match text`, which runs only the tests whose names contain `text`. Errors and diagnostics go to stderr.
 
@@ -145,7 +145,7 @@ An error that would only follow from another is left out, so a mistake can show 
 
 The search stops at 1,000 errors. A terminal shows the first 50 of a file and how many more were found, and [`--json`](#check-results-as-json) gives all of them. Errors that a program raises while it runs still come one at a time.
 
-`check` and `build` report a `require` of a module that does not exist as `file:line:column: cannot find module name`, at the name; where a macro makes the `require`, the position is that of the macro call. `build` also reports a relative path that leaves the directory it builds, and then writes nothing; a build of one file also takes a module that is beside the output. Neither looks at `(pcall require path)`, so that is how to require a module that may be missing, and neither gives these reports for a module that binds the name `require`. A name that is not written out, as in `(require name)`, is for `check` to report. `build` does not check the requires of Luau modules.
+`check` and `build` report a `require` of a module that does not exist as `file:line:column: cannot find module name`, at the name; where a macro makes the `require`, the position is that of the macro call. `build` also reports a relative path that leaves the directory it builds, and then writes nothing; a build of one file also takes a module that is beside the output. Neither looks at `(pcall require path)`, so that is how to require a module that may be missing, and neither gives these reports for a module that binds the name `require` in its source, not through a macro. A name that is not written out, as in `(require name)`, is for `check` to report. `build` does not check the requires of Luau modules.
 
 A build of one file does not compile the modules that it requires. Where such a module is a `.taro` file, build the directory, or put the Luau module beside the output.
 
@@ -761,7 +761,9 @@ The module holds the address and not the headers, so a program gives them:
 | `:env`, `:cwd` | For a command: environment variables to add, and the directory to start the server in |
 | `:url` | For an address: the one to use in place of that in the module |
 | `:headers` | For an address: headers to send with each request, such as `authorization` |
-| `:timeout` | Seconds to wait for each answer, 60 unless given. A timeout that nothing catches ends a program that `taro` runs, at once. After a caught timeout the program can keep running, except under `taro test`, which ends when its tests have run. A file that `build` wrote can also keep running after an uncaught one. This happens while a server at an address sends nothing and holds the connection, while an `https://` server has not completed its answer, and, except on Windows, while a process that a stdio server started holds the server's error output. `(process.exit)` ends the program |
+| `:timeout` | Seconds to wait for each answer, 60 unless given. The paragraph below says what a timeout does to the program |
+
+A timeout that nothing catches ends a program that `taro` runs; a stdio server is closed first, which can take a few seconds. After a caught timeout the program can keep running, except under `taro test`, which ends when its tests have run. A file that `build` wrote can also keep running after an uncaught one. This happens while a server at an address sends nothing and holds the connection, while an `https://` server has not completed its answer, and, except on Windows, while a process that a stdio server started holds the server's error output. `(process.exit)` ends the program.
 
 Run `taro add mcp src/files.taro` again, without the command, when the server has changed. It asks the same server, writes the module again and shows what differs:
 
