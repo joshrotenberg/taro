@@ -32,10 +32,26 @@
 ; The directory that holds tasks.taro, set by `taro task` before it loads the file.
 (local state: {:root string} {:root "."})
 
+; Whether a value is an array of names, without a gap.
+(fn names? [value: any] -> boolean
+  (and (= (type value) "table")
+       (do
+         (var count 0)
+         (each [_ (pairs value)]
+           (set count (+ count 1)))
+         (faccumulate [all true i 1 count] (and all (= (type (. value i)) "string"))))))
+
 (fn register [name: string doc: string options: Options run: (-> [...string] any)]
-  "Adds a task. The task macro calls this; a second task of the same name is an error."
+  "Adds a task. The task macro calls this; a second task of the same name, an option that it does
+not know and a :depends that is not a list of names are errors."
   (when (. by-name name)
     (error (.. "task " name " is defined twice") 2))
+  (each [key (pairs (:: options any))]
+    (when (~= key "depends")
+      (local option (if (= (type key) "string") (.. ":" (tostring key)) (tostring key)))
+      (error (.. "the task " name " has an unknown option " option ", known is :depends") 2)))
+  (when (and (~= nil options.depends) (not (names? options.depends)))
+    (error (.. ":depends of the task " name " must be a list of names, such as [:a]") 2))
   (local entry: Task {:name name :doc doc :depends (or options.depends []) :run run})
   (table.insert tasks entry)
   (tset by-name name entry))
