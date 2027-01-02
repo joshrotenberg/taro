@@ -5,6 +5,10 @@
 (macro task [name ...]
   (assert-compile (or (sym? name) (= (. name :kind) "string")) "task expects a name, such as :build" name)
   (local forms [...])
+  ; Options that are not a table before the doc text would become part of the body, and be lost.
+  (local first (. forms 1))
+  (assert-compile (not (and (sym? first) (> (# forms) 1) (not (. {:nil true :true true :false true} first.value))))
+                  "the options of a task must be written out as a table, such as {:depends [:a]}" first)
   (var at 1)
   (var options `{})
   (var doc "")
@@ -13,7 +17,8 @@
     (set at (+ at 1)))
   (when (and (. forms at) (= (. forms at :kind) "string"))
     (set doc (. forms at :value))
-    (set at (+ at 1)))
+    (set at (+ at 1))
+    (assert-compile (not (map? (. forms at))) "the options of a task come before its doc text" (. forms at)))
   (local body [])
   (for [i at (# forms)]
     (table.insert body (. forms i)))
