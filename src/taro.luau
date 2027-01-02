@@ -303,52 +303,20 @@ function deepSimple(node: Node): boolean
 	return true
 end
 
--- (values a (values b c)) is (values a b c): as the last item, (values ...) gives all its values,
--- also where -> or ->> ends in it. Where that item is empty, the operand before it gives one value,
--- and is then (pick-values 1 operand), marked so that it compiles as an operand before the last one
--- does, with the same errors. Any other form is given back. `expand` gives the form that a
--- threading form stands for. Only what is judged or compiled as a value is joined.
-local function flattened(node: Node, expand: (Node) -> Node): Node
-	if not isForm(node, "values") then
-		return node
-	end
-	local items: {Node}? = nil
-	local current = node.items
-	while #current > 1 do
-		local last = current[#current]
-		while (isForm(last, "->") or isForm(last, "->>")) and #last.items > 1 do
-			last = expand(last)
-		end
-		if not isForm(last, "values") then
+-- (values a (values b c)) is (values a b c): as the last of two or more operands, a written
+-- (values ...) gives all its values. Any other form is given back.
+local function flattened(node: Node): Node
+	while isForm(node, "values") and #node.items > 2 do
+		local last = node.items[#node.items]
+		if not (isForm(last, "values") and #last.items > 1) then
 			break
 		end
-		local joined = items or table.clone(current)
-		items, current = joined, joined
-		table.remove(joined)
-		if #last.items > 1 then
-			table.move(last.items, 2, #last.items, #joined + 1, joined)
-			continue
-		end
-		if #joined > 1 then
-			local operand = joined[#joined]
-			while (isForm(operand, "->") or isForm(operand, "->>")) and #operand.items > 1 do
-				operand = expand(operand)
-			end
-			local function made(kind: "list" | "number" | "symbol", value: string, items: {Node}): Node
-				return { kind = kind, value = value, items = items, line = operand.line, column = operand.column }
-			end
-			local one = made("list", "", { made("symbol", "pick-values", {}), made("number", "1", {}), operand })
-			one.asOperand = true
-			joined[#joined] = one
-		end
-		break
+		local copy = table.clone(node)
+		copy.items = table.move(node.items, 1, #node.items - 1, 1, {})
+		table.move(last.items, 2, #last.items, #node.items, copy.items)
+		node = copy
 	end
-	if not items then
-		return node
-	end
-	local copy = table.clone(node)
-	copy.items = items
-	return copy
+	return node
 end
 
 -- Whether `node`, as the one operand of values, can give other than one value: a call, "...", or
@@ -360,8 +328,7 @@ local function givesSeveral(node: Node, expand: (Node) -> Node): boolean
 	elseif isForm(node, "->") or isForm(node, "->>") or isForm(node, "-?>") or isForm(node, "-?>>") then
 		return #node.items > 1 and givesSeveral(if #node.items == 2 then node.items[2] else expand(node), expand)
 	elseif isForm(node, "values") then
-		local items = flattened(node, expand).items
-		return #items ~= 2 or givesSeveral(items[2], expand)
+		return #node.items ~= 2 or givesSeveral(node.items[2], expand)
 	elseif isForm(node, "pick-values") then
 		return not (node.items[2] and node.items[2].value == "1")
 	elseif isForm(node, "accumulate") or isForm(node, "faccumulate") then
@@ -383,7 +350,6 @@ local function spreads(node: Node, expand: (Node) -> Node): boolean
 	if isThreading(node) then
 		return #items > 1 and spreads(if #items == 2 then items[2] else expand(node), expand)
 	elseif isForm(node, "values") then
-		items = flattened(node, expand).items
 		return #items ~= 2 or givesSeveral(items[2], expand) or spreads(items[2], expand)
 	elseif isForm(node, "pick-values") then
 		return givesSeveral(node, expand)
@@ -403,7 +369,7 @@ end
 -- where it gives several values. Those follow the earlier ones only where it runs as statements.
 -- Nil for any other form.
 local function lastNilSafe(node: Node, expand: (Node) -> Node): Node?
-	node = flattened(node, expand)
+	node = flattened(node)
 	if not isForm(node, "values") or #node.items < 3 then
 		return nil
 	end
@@ -421,9 +387,8 @@ end
 -- temporary for each keep them all: an if, a when or a thread that spreads, or values with a
 -- nil-safe thread after other operands. Nil for any other node.
 local function throughTemporaries(node: Node, expand: (Node) -> Node): Node?
-	node = flattened(node, expand)
 	while isForm(node, "values") and #node.items == 2 or isForm(node, "->") or isForm(node, "->>") do
-		node = flattened(if isForm(node, "values") then node.items[2] else expand(node), expand)
+		node = if isForm(node, "values") then node.items[2] else expand(node)
 	end
 	if (isForm(node, "if") or isForm(node, "when") or isThreading(node)) and spreads(node, expand)
 		or lastNilSafe(node, expand) then
@@ -528,42 +493,24 @@ local function refusesNever(declared: Node?): boolean
 	return fixed > 1 or #declared.items == 1
 end
 
--- A when or an if as it is judged and compiled: the values in each branch joined, at every level
--- and also in a nested when or if, so that (values x (values)) counts as (values x). Without
--- `keepThreads`, each threading form that is the value of a branch is also replaced by what it
--- expands to. `node` itself where nothing changes.
--- The heads of the forms that `judged` can change. Any other form is left at once.
-local judgedHeads: {[string]: boolean} =
-	{ ["if"] = true, when = true, values = true, ["pick-values"] = true, ["->"] = true, ["->>"] = true }
-local function judged(node: Node, expand: (Node) -> Node, keepThreads: boolean?): Node
-	while not keepThreads and (isForm(node, "->") or isForm(node, "->>")) do
+-- A when or an if, with each threading form that is the value of a branch replaced by what it
+-- expands to, at every level and also in a nested when or if, so that it is judged and compiled
+-- as the expansion is. `node` itself where no branch has one.
+local function unthreaded(node: Node, expand: (Node) -> Node): Node
+	while isForm(node, "->") or isForm(node, "->>") do
 		node = expand(node)
 	end
-	local head = if node.kind == "list" then node.items[1] else nil
-	if not (head and judgedHeads[head.value]) then
-		return node
-	end
-	node = flattened(node, expand)
-	-- The first and last places of `node` that can hold a value of it. Of an if they are the
-	-- branches, of a when the last form, of one-operand values and of the marked operand, that one.
-	local isIf = isForm(node, "if")
-	local first, last = 3, #node.items
-	if isForm(node, "values") and last == 2 then
-		first = 2
-	elseif node.asOperand and not isForm(node.items[3], "values") then
-		-- A values there is an operand before the last one, which is not joined.
-		last = 3
-	elseif not isIf and not isForm(node, "when") then
+	local isWhen = isForm(node, "when")
+	if not isWhen and not isForm(node, "if") then
 		return node
 	end
 	local items: {Node}? = nil
-	for i = first, last do
-		-- Only a list can be joined or hold what can be.
-		if node.items[i].kind == "list" and (i == last or (isIf and i % 2 == 1)) then
-			local value = judged(node.items[i], expand, keepThreads)
-			if value ~= node.items[i] then
+	for i = 3, #node.items do
+		if i == #node.items or (not isWhen and i % 2 == 1) then
+			local branch = unthreaded(node.items[i], expand)
+			if branch ~= node.items[i] then
 				items = items or table.clone(node.items)
-				assert(items)[i] = value
+				assert(items)[i] = branch
 			end
 		end
 	end
@@ -1493,14 +1440,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				end
 			end
 		end
-		-- A last node that gives no values, such as (values), leaves nothing to write. The one
-		-- before it still gives one value, also where it is a call or "...".
+		-- A last node that gives no values, such as (values), leaves nothing to write.
 		if results[#results] == "" then
 			table.remove(results)
-			local last = results[#results]
-			if last and (last:sub(-1) == ")" or last:sub(-3) == "...") then
-				results[#results] = "(" .. last .. ")"
-			end
 		end
 		return results
 	end
@@ -2763,9 +2705,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	-- (pick-values 0 expr) last in a list of values: "" once expr has run, or nil for any
 	-- other form.
 	function noValues(node: Node, env: Env): string?
-		if isForm(node, "values") and #node.items == 1 then
-			return ""
-		elseif isForm(node, "->") or isForm(node, "->>") then
+		if isForm(node, "->") or isForm(node, "->>") then
 			return noValues(threaded(node), env)
 		elseif not isForm(node, "pick-values") or pickCount(node) > 0 then
 			return nil
@@ -2787,7 +2727,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	-- them. With it, an if or when with values in a branch runs as statements, which assign a
 	-- temporary for each.
 	function multiValue(node: Node, env: Env, wanted: (number | Node)?): string
-		node = flattened(node, threaded)
+		node = flattened(node)
 		local inner = if wanted then throughTemporaries(node, threaded) else nil
 		local buffer = hoist
 		if wanted and buffer and inner then
@@ -2933,11 +2873,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if #items < 3 then
 			fail(node, "if expects a condition and a value")
 		end
-		node = judged(node, threaded, true)
-		items = node.items
 		-- One return keeps Luau's inferred result type a union such as number?.
 		if tail ~= false and not multiTail(tail) and simple(node) and not (tail == true and (spreads(node, threaded)
-			or env[refusesNeverKey] and alwaysExits(judged(node, threaded), env))) then
+			or env[refusesNeverKey] and alwaysExits(unthreaded(node, threaded), env))) then
 			if tail == true then
 				noteTail(node, env)
 			end
@@ -4064,9 +4002,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 					return table.concat(parts, ", ")
 				end)
 			end
-			local form = flattened(node.items[3], threaded)
+			local form = node.items[3]
 			while isForm(form, "values") and #form.items == 2 and spreads(form.items[2], threaded) do
-				form = flattened(form.items[2], threaded)
+				form = form.items[2]
 			end
 			if not lastNilSafe(form, threaded) and (isForm(form, "values") or isForm(form, "pick-values")
 				or isCall(form) or (deepSimple(form) and not spreads(form, threaded))) then
@@ -4430,7 +4368,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end
 			return code
 		end
-		node = flattened(node, threaded)
+		node = flattened(node)
 		local op = if node.kind == "list" and node.items[1] and node.items[1].kind == "symbol" then node.items[1].value else ""
 		local declared = if op == "fn" then fnName(node) else nil
 		if tail == true and not givesBranch[op] then
@@ -4443,7 +4381,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local added = if tail == true then env[addedKey] else nil
 		if added and (op == "if" or op == "when") then
 			-- A branch that is a threading form counts as what it expands to.
-			node = judged(node, threaded)
+			node = unthreaded(node, threaded)
 		end
 		if added and (op == "when" and #node.items == 3 or op == "if" and #node.items >= 3)
 			and (added.declared == "()" or lacksValue(node)) then
@@ -4529,7 +4467,6 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			if #node.items < 2 then
 				fail(node, "when expects a condition")
 			end
-			node = judged(node, threaded, true)
 			if tail ~= false and not multiTail(tail) and #node.items == 3 and deepSimple(node.items[3])
 				and not (tail == true and spreads(node.items[3], threaded)) then
 				if tail == true then
@@ -4623,7 +4560,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		elseif op == "doto" then
 			local code, value = doto(node, env)
 			return finish(code, value)
-		elseif op == "pick-values" and not node.asOperand then
+		elseif op == "pick-values" then
 			if not tail then
 				return statement(pickForm(node, true), env, false)
 			elseif tail == true or multiTail(tail) then
@@ -4830,8 +4767,6 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return mark(node) .. target
 		end
 		if op == "if" then
-			node = judged(node, threaded, true)
-			items = node.items
 			if hoist and not simple(node) then
 				return hoisted()
 			end
@@ -4866,13 +4801,6 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end
 			return result
 		elseif op == "pick-values" then
-			if node.asOperand then
-				-- Compiled as an operand before the last one is, and kept to one value.
-				local code = emit(items[3], env)
-				-- A call is already in parentheses, except a bare require; "..." is not.
-				local open = code:sub(1, 1) ~= "(" and (code:sub(-1) == ")" or code:sub(-3) == "...")
-				return if open then "(" .. code .. ")" else code
-			end
 			return emit(pickForm(node, true), env)
 		elseif op == "values" then
 			if #items ~= 2 then

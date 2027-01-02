@@ -757,7 +757,8 @@ gives("(local (a b) (accumulate [(a b) (values 1 2) _ v (ipairs [1 2])] (values 
 gives("(local (a b c) (accumulate [(a b c) (values 1 2 3) _ _v (ipairs [1 2])] (values b (-?> a pair)))) (values a b c)",
 	"1 2 2")
 
--- As the last item of values, (values ...) gives all its values, at any depth (#341)
+-- As the last of two or more operands, a written (values ...) gives all its values, at any depth
+-- (#341)
 do
 	local functions = "(fn pair [x] (values x 2)) (fn show [...] (.. (select :# ...) \":\" (table.concat [...] \" \"))) "
 	local function gives(value, expected)
@@ -772,120 +773,70 @@ do
 		end
 	end
 	gives("(values 0 (values 1 (values 2 3)))", "4:0 1 2 3")
-	gives("(values (values 1 2))", "2:1 2")
-	gives("(values 0 (values))", "1:0")
-	gives("(values 0 (values (values)))", "1:0")
+	gives("(values 0 (values 1))", "2:0 1")
 	gives("(values 0 (values (pair 1)))", "3:0 1 2")
 	gives("(values 0 (values ...))", "3:0 8 9")
-	-- An operand before an empty (values) still gives one value.
-	gives("(values (pair 1) (values))", "1:1")
-	gives("(values ... (values))", "1:8")
-	gives("(values (-> 1 (pair)) (values))", "1:1")
-	gives("(values 0 (pair 1) (values (values)))", "2:0 1")
-	-- A thread that ends in values
-	gives("(values :ok (-> 1 (math.abs) (values :ready)))", "3:ok 1 ready")
-	gives("(values :ok (->> 1 (math.abs) (values :ready)))", "3:ok ready 1")
-	gives("(values :ok (-> 1 (-> (values (values :a :b)))))", "4:ok 1 a b")
-	-- A nil-safe thread gives them where its steps can run as statements.
-	for _, source in {
-		"(fn f [] (values :ok (-?> 1 (values :ready)))) (show (f))",
-		"(fn f [] (values :ok (values (-?> 1 (values :ready))))) (show (f))",
-		"(fn f [] (values :ok (-?> 1 (values (values :ready))))) (show (f))",
-		"(local (a b c) (values :ok (-?> 1 (values :ready)))) (show a b c)",
-		"(local (a b c) (values :ok (-> 1 (-?> (values :ready))))) (show a b c)",
-	} do
-		check(functions .. source, "3:ok 1 ready")
-	end
 	-- Several names and targets, and each operand once and in order
 	check(functions .. "(local (a b c) (values 0 (values (pair 1)))) (show a b c)", "3:0 1 2")
 	check(functions .. "(let [(a b c) (values 0 (values 1 (values 2)))] (show a b c))", "3:0 1 2")
-	check(functions .. "(var a 9) (var b 9) (var c 9) (set (a b c) (if true (values 1 (values)) (values 2 3 4))) (show a b c)",
-		"3:1")
+	check(functions .. "(var a 9) (var b 9) (var c 9) (set (a b c) (values 0 (values 1))) (show a b c)", "3:0 1")
 	check(functions .. "(var seen \"\") (fn t [x] (set seen (.. seen x)) x) "
 		.. "(show (values (t 1) (values (t 2) (values (t 3))))) seen", "123")
 	check(functions .. "(var x 1) (show (values x (values (do (set x 2) x) (values (do (set x 3) x)))))", "3:1 2 3")
+	-- A nil-safe thread that is then the last operand runs its steps as statements.
+	for _, source in {
+		"(fn f [] (values 0 (values (-?> 1 (values :ready))))) (show (f))",
+		"(local (a b c) (values 0 (values (-?> 1 (values :ready))))) (show a b c)",
+		"(var a 9) (var b 9) (var c 9) (set (a b c) (values 0 (values (-?> 1 (values :ready))))) (show a b c)",
+		"(local (a b c) (accumulate [(a b c) (values 9 9 9) _ _v (ipairs [1])] (values 0 (values (-?> 1 (values :ready)))))) (show a b c)",
+	} do
+		check(functions .. source, "3:0 1 ready")
+	end
+	check(functions .. "(fn f [] (values 0 (values 1 (-?> 1 (values :ready))))) (show (f))", "4:0 1 1 ready")
+	-- A set that takes temporaries for it keeps them in a do block.
+	local many: {string} = {}
+	for i = 1, 70 do
+		table.insert(many, "(set (a b c) (values 0 (values (-?> 1 (values :ready)))))")
+	end
+	check(functions .. "(var a 9) (var b 9) (var c 9) " .. table.concat(many, " ") .. " (show a b c)", "3:0 1 ready")
 	-- Before another item, (values ...) is what it was.
 	rejects("(print (values (values 1 2) 3))", "values with other than one value")
-	rejects("(print (values 1 (values 2 3) (values)))", "values with other than one value")
 	rejects("(print (+ (values (values 1 2)) 1))", "values with other than one value")
-end
-
--- A branch with an empty nested values is lowered as the same values without it (#341)
-do
-	local pair = "(fn pair [] (values 1 2)) "
-	for _, value in { "(values 3)", "(values 3 (values))", "(values 3 (values (values)))", "(values (values 3 (values)))" } do
-		check(pair .. "(fn f [q] (if q " .. value .. " (pair))) (select :# (f false))", 1)
-		check(pair .. "(fn f [q] (when q " .. value .. ")) (select :# (f true))", 1)
-		check(pair .. "(local (a b) (if false " .. value .. " (pair))) (.. a (tostring b))", "1nil")
-	end
-	-- What macroexpand and macrodebug show keeps the values as written.
-	local shown = "(macro shown [f] (view (macroexpand f))) "
-	check(shown .. "(shown (print 1 (values 2 (values 3))))", "(print 1 (values 2 (values 3)))")
-	check("(macrodebug (print 1 (values 2 (values))) true)", "(print 1 (values 2 (values)))")
-	check("(macro same [f] (macroexpand f)) (select :# (same (values 3 (values))))", 1)
-end
-
--- The operand before an empty last one gives one value, also a call or "..." (#341)
-do
-	local pair = "(fn pair [] (values 1 2)) "
-	for _, empty in { "(values)", "(values (values))", "(pick-values 0 (pair))" } do
-		check(pair .. "(fn n [...] (select :# ... " .. empty .. ")) (+ (n 7 8) (* 10 (n 7 8 9)))", 11)
-		check(pair .. "(select :# (pair) " .. empty .. ")", 1)
-		check(pair .. "(# [(pair) " .. empty .. "])", 1)
-	end
-end
-
--- values are joined only where they are judged or compiled: everything else is as it was (#341)
-do
-	check("(comment (values 1 (-> 0 ()))) 7", 7)
-	rejects("(print (values (values 1 (values)) 2))", "values with other than one value")
-	rejects("(local x: (values number (-> 0 ())) 1)", "a type pack (values ...) is only allowed as a result type")
-	rejects("(local v (values 3 (values)))", "values with other than one value")
-end
-
--- (values x (values)) is one value, and where x is an error before the last operand, so is this (#341)
-do
-	local pair = "(fn pair [] (values 1 2)) (local q (> (math.random) -1)) "
-	-- How many values each branch of an if gives, with x in the one and (pair) in the other.
-	local function counts(x: string, value: string, expected: string)
-		for _, last in { value:format(x), ("(values %s)"):format(value:format(x)) } do
-			check(pair .. "(fn f [p ...] (if p " .. last .. " (pair))) "
-				.. "(.. (select :# (f true 8 7)) (select :# (f false 8 7)))", expected)
-		end
-	end
-	local empty = "(values %s (values))"
-	-- The other branch is cut to one value where the if is a Luau expression, and keeps both where
-	-- x takes statements, as with any branch that does.
-	for _, x in { "(pair)", "...", "(-> 1 (pair))", "(if q (values (pair)) 0)", "(-> 5 (values))", "(values (pair))",
-		"(pick-values 1 (pair))", "7" } do
-		counts(x, empty, "11")
-	end
-	for _, x in { "(-?> 1 (pair))", "(when q (values (pair)))", "(case q true (values (pair)) _ 0)", "(let [z 1] (pair))",
-		"(do (values (pair)))", "(pick-values 2 (pair))", "(accumulate [(a b) (values 1 2) _ _v [1]] (values a b))" } do
-		counts(x, empty, "12")
-	end
-	counts("(if true (values (pair)) 0)", "(values (values %s (values (values))))", "11")
-	-- The same in a when, a case, a let and a do, and in an if that is an argument.
-	local inner = "(values (if q (values (pair)) 0) (values))"
-	for _, body in {
-		"(when p " .. inner .. ")",
-		"(case p true " .. inner .. " _ 0)",
-		"(let [z 1] " .. inner .. ")",
-		"(do " .. inner .. ")",
-		"(+ 0 (if p " .. inner .. " 0))",
-		"(if p (if p " .. inner .. " (pair)) (pair))",
-		"(values (if p (values 1 (values)) (pair)))",
+	-- So are a (values ...) with one operand, an empty one and a thread that ends in one.
+	for _, source in {
+		"(print (values (values 1 2)))",
+		"(print (values 0 (values)))",
+		"(fn f [] (values 0 (values)))",
+		"(local (a b) (values 0 (values (values))))",
+		"(print (values 0 (values 1 (values))))",
+		"(values 3 (values)) (print 7)",
+		"(values 3 (values 4)) (print 7)",
+		"(print (values :ok (-> 1 (values :ready))))",
+		"(local (a b c) (values :ok (-> 1 (values :ready))))",
 	} do
-		check(pair .. "(fn f [p] " .. body .. ") (select :# (f true))", 1)
+		rejects(source, "values with other than one value")
 	end
-	-- An operand that cannot stand before the last one.
-	for _, x in { "(if q (values 5 6) 0)", "(if q (values) 0)", "(when q (values 5 6))", "(do (values 5 6))", "(-> 5 (values 6))",
-		"(-?> 1 (values 5))", "(values (values 5 6))", "(values (values 3 (values)))", "(values)" } do
-		local value = ("(values %s (values))"):format(x)
-		for _, source in { "(print " .. value .. ")", "(fn f [p] (if p " .. value .. " 0))", "(fn f [p] (when p " .. value .. "))" } do
-			rejects(pair .. source, "values with other than one value")
-		end
+end
+
+-- What reviews of #341 found: each is as it is without the joining.
+do
+	local pair = "(fn pair [] -> (values number number) (values 1 2)) "
+	for _, source in {
+		pair .. "(fn f [q: boolean] -> number (if q (-> (values 1 (values))) (pair)))",
+		pair .. "(fn f [q: boolean] -> number (if q (values 3 (values)) (pair)))",
+		"(print (-> 1 (values (values 2 3))))",
+		"(local (a b c) (-> 1 (values (values 2 3))))",
+		"(print (values 0 (-?> 1 (values (values 2 3)))))",
+		"(fn n [...] (select :# ... (values (values))))",
+	} do
+		rejects(source, "values with other than one value")
 	end
+	rejects("(values 3 (values)) (print 7)", "values with other than one value")
+	reports("(fn f [] (if missing (values 3 (-> 0 ())) 1))", { "1:14: unknown name missing", "1:38: empty threading step" })
+	rejects("(local (a b) (if true (continue) 1))", "(continue) must be a statement")
+	rejects("(for [i 1 2] (fn f [] (local (a b) (if true (break) 1))))", "(break) must be a statement")
+	check("(comment (values 1 (-> 0 ()))) 7", 7)
+	rejects("(local x: (values number (-> 0 ())) 1)", "a type pack (values ...) is only allowed as a result type")
 end
 
 -- break and continue in a value inside a loop say what to change (#342)

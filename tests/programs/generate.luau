@@ -596,9 +596,7 @@ local function generate(seed: number, checked: boolean?): string
 		if chance(0.2) then
 			local first, second = expr("number", depth), expr("number", depth)
 			return (pick({
-				"(values (values %s %s))", "(values %s (values %s))", "(values %s (values (values %s)))",
-				"(values %s %s (values))", "(values %s (values %s (values)))", "(values (-> %s (values %s)))",
-				"(values %s (-> %s (values)))",
+				"(values %s (values %s))", "(values %s (values (values %s)))",
 			}):format(first, second))
 		end
 		-- values in a branch of if gives every value, also around a call (#297).
