@@ -835,6 +835,59 @@ do
 	end
 end
 
+-- values are joined only where they are judged or compiled: everything else is as it was (#341)
+do
+	check("(comment (values 1 (-> 0 ()))) 7", 7)
+	rejects("(print (values (values 1 (values)) 2))", "values with other than one value")
+	rejects("(local x: (values number (-> 0 ())) 1)", "a type pack (values ...) is only allowed as a result type")
+	rejects("(local v (values 3 (values)))", "values with other than one value")
+end
+
+-- (values x (values)) is one value, and where x is an error before the last operand, so is this (#341)
+do
+	local pair = "(fn pair [] (values 1 2)) (local q (> (math.random) -1)) "
+	-- How many values each branch of an if gives, with x in the one and (pair) in the other.
+	local function counts(x: string, value: string, expected: string)
+		for _, last in { value:format(x), ("(values %s)"):format(value:format(x)) } do
+			check(pair .. "(fn f [p ...] (if p " .. last .. " (pair))) "
+				.. "(.. (select :# (f true 8 7)) (select :# (f false 8 7)))", expected)
+		end
+	end
+	local empty = "(values %s (values))"
+	-- The other branch is cut to one value where the if is a Luau expression, and keeps both where
+	-- x takes statements, as with any branch that does.
+	for _, x in { "(pair)", "...", "(-> 1 (pair))", "(if q (values (pair)) 0)", "(-> 5 (values))", "(values (pair))",
+		"(pick-values 1 (pair))", "7" } do
+		counts(x, empty, "11")
+	end
+	for _, x in { "(-?> 1 (pair))", "(when q (values (pair)))", "(case q true (values (pair)) _ 0)", "(let [z 1] (pair))",
+		"(do (values (pair)))", "(pick-values 2 (pair))", "(accumulate [(a b) (values 1 2) _ _v [1]] (values a b))" } do
+		counts(x, empty, "12")
+	end
+	counts("(if true (values (pair)) 0)", "(values (values %s (values (values))))", "11")
+	-- The same in a when, a case, a let and a do, and in an if that is an argument.
+	local inner = "(values (if q (values (pair)) 0) (values))"
+	for _, body in {
+		"(when p " .. inner .. ")",
+		"(case p true " .. inner .. " _ 0)",
+		"(let [z 1] " .. inner .. ")",
+		"(do " .. inner .. ")",
+		"(+ 0 (if p " .. inner .. " 0))",
+		"(if p (if p " .. inner .. " (pair)) (pair))",
+		"(values (if p (values 1 (values)) (pair)))",
+	} do
+		check(pair .. "(fn f [p] " .. body .. ") (select :# (f true))", 1)
+	end
+	-- An operand that cannot stand before the last one.
+	for _, x in { "(if q (values 5 6) 0)", "(if q (values) 0)", "(when q (values 5 6))", "(do (values 5 6))", "(-> 5 (values 6))",
+		"(-?> 1 (values 5))", "(values (values 5 6))", "(values (values 3 (values)))", "(values)" } do
+		local value = ("(values %s (values))"):format(x)
+		for _, source in { "(print " .. value .. ")", "(fn f [p] (if p " .. value .. " 0))", "(fn f [p] (when p " .. value .. "))" } do
+			rejects(pair .. source, "values with other than one value")
+		end
+	end
+end
+
 -- break and continue in a value inside a loop say what to change (#342)
 for _, word in { "break", "continue" } do
 	local leave = "(" .. word .. ")"

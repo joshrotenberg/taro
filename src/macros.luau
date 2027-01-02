@@ -15,8 +15,6 @@ export type Session = {
 	modules: {[string]: {[string]: any}},
 	-- Expands the macros in a form, while a macro call is being expanded.
 	expand: ((any) -> Node)?,
-	-- Set while macroexpand or macrodebug expands a form to show it, with its values as written.
-	showing: boolean?,
 }
 
 -- Raised by assert-compile; the compiler reports `message` as written.

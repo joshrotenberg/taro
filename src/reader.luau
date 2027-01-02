@@ -9,6 +9,8 @@ export type Node = {
 	quoted: boolean?, gensym: boolean?, hash: boolean?, attempt: boolean?, touches: boolean?,
 	-- The macros visible where a macro template wrote this symbol.
 	scope: {[string]: any}?,
+	-- Set on the (pick-values 1 x) that the compiler writes for (values x (values)).
+	asOperand: boolean?,
 	-- Set where an error was reported and nothing can be compiled: the names that the code in its
 	-- place has, any of which it may define, and whether each may be a macro's.
 	hole: {[string]: boolean}?,
