@@ -963,6 +963,30 @@ for line in sys.stdin:
                                         for line in found), lines)
                 self.assertEqual([line for line in found if "each other" in line or " requires " in line], [])
 
+    def test_check_keeps_an_error_of_a_type_fn_that_speaks_of_a_cycle(self):
+        self.write("custom.taro", '(type-fn Bad [t] (error "Cyclic dependencies between schema fields" 0) t)\n'
+                                  "(local x: (of Bad number) 1)\n(print x)\n")
+        code, lines = self.errors("custom.taro")
+        self.assertEqual(code, 1)
+        self.assertTrue(any("Cyclic dependencies between schema fields" in line for line in lines), lines)
+        found = json.loads(self.taro("check", "--json", "custom.taro").stdout)["diagnostics"]
+        messages = [one["message"] for one in found if one["severity"] == "error"]
+        self.assertTrue(any("Cyclic dependencies between schema fields" in message for message in messages), messages)
+        self.assertEqual([message for message in messages if "cycle of requires" in message], [])
+
+    def test_check_names_a_cycle_only_at_a_require_that_the_list_starts_with(self):
+        # Luau leaves b, which exports a value, out of its list, so the list is that of the require of c.
+        self.files({
+            "overlap/a.taro": "(local b (require :./b))\n(local c (require :./c))\n{:a b :c c}\n",
+            "overlap/b.luau": 'local c = require("./c")\nexport local v = 1\n',
+            "overlap/c.luau": 'local a = require("./a")\nreturn { a = a }\n',
+        })
+        code, lines = self.errors("overlap")
+        self.assertEqual(code, 1)
+        self.assertEqual([line for line in lines if line.startswith("overlap/a.taro:")],
+                         ["overlap/a.taro:1:10: overlap/a.taro is in a cycle of requires",
+                          "overlap/a.taro:2:10: overlap/a.taro and overlap/c.luau require each other"])
+
     def test_check_takes_modules_that_share_a_module(self):
         self.files({"a.taro": "(local b (require :./b))\n(local c (require :./c))\n(print b.a c.a)\n",
                     "b.taro": "(local c (require :./c))\n{:a c.a}\n", "c.taro": "{:a 1}\n"})
