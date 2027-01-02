@@ -1488,5 +1488,61 @@ for line in sys.stdin:
         result = self.taro("test")
         self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 3))
 
+    # Folders that make a path of more than 300 bytes, each short enough for a file system.
+    DEEP = "/".join(["d" * 60] * 5)
+
+    def long_files(self, files):
+        try:
+            self.files(files)
+        except OSError as problem:
+            self.skipTest(f"the system refuses to make the file: {problem}")
+
+    def test_errors_in_a_file_with_a_long_path(self):
+        path = f"{self.DEEP}/main.taro"
+        raised = '(fn deep []\n  (print (debug.traceback))\n  (local (ok problem) (pcall (fn [] (error "caught"))))\n  (print problem)\n  (error "boom"))\n(deep)\n'
+        self.long_files({path: raised, "short.taro": raised,
+                         f"{self.DEEP}/dep.taro": '(error "in dep")\n',
+                         f"{self.DEEP}/plain.luau": 'local one = 1\nerror("in luau")\n',
+                         f"{self.DEEP}/uses.taro": "(require :./dep)\n",
+                         f"{self.DEEP}/uses_luau.taro": "(require :./plain)\n"})
+        short = self.taro("short.taro").stdout.splitlines()
+        result = self.taro(path)
+        self.assertEqual((result.returncode, result.stderr), (1, f"{path}:5:3: boom\n"))
+        lines = result.stdout.splitlines()
+        self.assertIn(f"{path}:3:37: caught", lines)
+        # A traceback has the lines of the Luau, as for any file, after a name that ends as the path does.
+        self.assertEqual(short[0], '[string "short.taro"]:3 function deep')
+        self.assertRegex(lines[0], r'^\[string "\.\.\./[d/]*/main\.taro#1"\]:3 function deep$')
+        for name, error in [("uses", "dep.taro:1:1: in dep"), ("uses_luau", "plain.luau:2: in luau")]:
+            with self.subTest(required=name):
+                self.assertEqual(self.taro(f"{self.DEEP}/{name}.taro").stderr, f"{self.DEEP}/{error}\n")
+
+    def test_a_failing_test_and_a_limit_in_a_file_with_a_long_path(self):
+        test, limit = f"{self.DEEP}/one_test.taro", f"{self.DEEP}/limit.taro"
+        self.long_files({
+            test: '(import-macros {: deftest} :@taro/test)\n(deftest one\n  (error "in a test"))\n',
+            limit: "(fn f []\n" + "".join(f"  (local a{i} (math.random))\n" for i in range(201))
+                   + "  [" + " ".join(f"a{i}" for i in range(201)) + "])\n(f)\n"})
+        result = self.taro("test", test)
+        self.assertEqual(result.stdout.splitlines()[:2], ["FAIL one", f"  {test}:3:3: in a test"])
+        result = self.taro("check", limit)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"{limit}:202:3: too many locals in one function", result.stderr)
+
+    def test_the_longest_path_that_luau_keeps(self):
+        # Luau keeps 255 bytes of [string "name"]: 244 of the name.
+        for folder in ["d" * 60, "\u00e9" * 30]:
+            for size in [244, 245]:
+                with self.subTest(folder=folder[0], size=size):
+                    folders = f"{folder}/" * 3
+                    path = folders + "f" * (size - len(folders.encode()) - len(".taro")) + ".taro"
+                    self.assertEqual(len(path.encode()), size)
+                    self.long_files({path: '(print (debug.info 1 "s"))\n(error "boom")\n'})
+                    result = self.taro(path)
+                    self.assertEqual((result.returncode, result.stderr), (1, f"{path}:2:1: boom\n"))
+                    # Only the longer one gets another chunk name.
+                    self.assertEqual(result.stdout.startswith(f'[string "{path}"]'), size == 244, result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
