@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.4.0](https://github.com/fino-run/taro/compare/v0.3.0...v0.4.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** refuse a build whose output directory is its input directory ([#350](https://github.com/fino-run/taro/issues/350))
+* **compiler:** accept arrays and maps in types as Luau writes them ([#295](https://github.com/fino-run/taro/issues/295))
+
+### Features
+
+* **cli:** print the one-page guide with taro guide ([#296](https://github.com/fino-run/taro/issues/296)) ([9048345](https://github.com/fino-run/taro/commit/90483450f0e757c6c8740845e7b1ec55487d6d6a))
+* **cli:** read every page of a list from an API ([#266](https://github.com/fino-run/taro/issues/266)) ([d517d36](https://github.com/fino-run/taro/commit/d517d3667995097b516f2ca9bf31d1c83bb6ba2c))
+* **compiler:** accept arrays and maps in types as Luau writes them ([#295](https://github.com/fino-run/taro/issues/295)) ([a9ec24e](https://github.com/fino-run/taro/commit/a9ec24e350703fab331850ef4b7a34cd7bf42cb3))
+* **compiler:** report every error of a file at once ([#291](https://github.com/fino-run/taro/issues/291)) ([ec37fb0](https://github.com/fino-run/taro/commit/ec37fb08702fba6919e6e76555f9b668d34e1e62))
+* **vscode:** show what taro check finds while typing ([#267](https://github.com/fino-run/taro/issues/267)) ([fe9a5c6](https://github.com/fino-run/taro/commit/fe9a5c693fcebcfa71ade552d9dd07f7954f79ca))
+
+
+### Bug Fixes
+
+* **cli:** keep a program running while work is pending ([#329](https://github.com/fino-run/taro/issues/329)) ([86112c4](https://github.com/fino-run/taro/commit/86112c4ae341ff87b5ef06d5853bf7d4f0251772))
+* **cli:** keep build off its source and list what check skipped ([#334](https://github.com/fino-run/taro/issues/334)) ([303169f](https://github.com/fino-run/taro/commit/303169fdf05ec1435516085a5676025675ab26c6))
+* **cli:** name a module that build and check cannot find ([#331](https://github.com/fino-run/taro/issues/331)) ([0911858](https://github.com/fino-run/taro/commit/091185830974b801f2d3ae26910ed03bf2f253d1))
+* **cli:** name the .taro line of an error in a file with a long path ([#354](https://github.com/fino-run/taro/issues/354)) ([b55d9a0](https://github.com/fino-run/taro/commit/b55d9a0f4803173699baa735d12a0cab322628e5))
+* **cli:** read CRLF and byte order marks in add api, add mcp and .luaurc ([#349](https://github.com/fino-run/taro/issues/349)) ([684de91](https://github.com/fino-run/taro/commit/684de916b6fe0ee8741e844d6f0952b418e4bb64))
+* **cli:** refuse a build whose output directory is its input directory ([#350](https://github.com/fino-run/taro/issues/350)) ([bd823ce](https://github.com/fino-run/taro/commit/bd823ce95af530ed6fb1bcbeb77554739d8ed1b0))
+* **compiler:** accept a function with several results that ends in error ([#337](https://github.com/fino-run/taro/issues/337)) ([f0aac77](https://github.com/fino-run/taro/commit/f0aac775099e9fb38a238d485cceed42bdb62b6c))
+* **compiler:** accept process.exit at the end of a branch in check ([#282](https://github.com/fino-run/taro/issues/282)) ([3aca28d](https://github.com/fino-run/taro/commit/3aca28d3d4859c2f9b7b2d2eeabdc6d597270c1f))
+* **compiler:** give nil for an unmatched case where the declared results allow it ([#317](https://github.com/fino-run/taro/issues/317)) ([9b9d2b6](https://github.com/fino-run/taro/commit/9b9d2b62993b7c4115b19b9b9f47022f876b64e6))
+* **compiler:** leave out the clauses of a case that cannot run ([#283](https://github.com/fino-run/taro/issues/283)) ([945c2c9](https://github.com/fino-run/taro/commit/945c2c94e5fbce70d847582b7cdffe521f50c933)), closes [#281](https://github.com/fino-run/taro/issues/281)
+* **compiler:** let a local have the name of a temporary ([#286](https://github.com/fino-run/taro/issues/286)) ([1e55517](https://github.com/fino-run/taro/commit/1e5551746c2c9fdcd08ca5bde6d2a63526e84479)), closes [#285](https://github.com/fino-run/taro/issues/285)
+* **compiler:** return every value of values in a branch of if or when ([#303](https://github.com/fino-run/taro/issues/303)) ([e18b173](https://github.com/fino-run/taro/commit/e18b173248cd2cde19943715b159e88eb07af6b7))
+* **compiler:** type a case that ends with a name without nil ([#280](https://github.com/fino-run/taro/issues/280)) ([90fc924](https://github.com/fino-run/taro/commit/90fc924e66d40c82c4e39ed05209832e1b667105)), closes [#279](https://github.com/fino-run/taro/issues/279)
+* **compiler:** type a case that handles every tag without nil ([#288](https://github.com/fino-run/taro/issues/288)) ([6413cd8](https://github.com/fino-run/taro/commit/6413cd8421433eccfb796e1f7e7323202b4076ea)), closes [#284](https://github.com/fino-run/taro/issues/284)
+* **compiler:** write the declared number of results where the compiler adds them ([#321](https://github.com/fino-run/taro/issues/321)) ([67b741f](https://github.com/fino-run/taro/commit/67b741f9f1c2c7ed61643f01ca49b25b655cb167))
+* **lib:** let a program exit after an MCP timeout ([#339](https://github.com/fino-run/taro/issues/339)) ([b3363e2](https://github.com/fino-run/taro/commit/b3363e2114836ab4e029ebc6a717c1eeb82212ad))
+* **lib:** merge the tables after a nil argument ([#304](https://github.com/fino-run/taro/issues/304)) ([7255403](https://github.com/fino-run/taro/commit/7255403bc8d9f9f2a82c6339d8a8e4c00b1aeed8))
+* **lib:** send the values of number keys in the query and form of an API request ([#352](https://github.com/fino-run/taro/issues/352)) ([d9dd8b7](https://github.com/fino-run/taro/commit/d9dd8b70623d3ce62147a9cbf085cd7d2edc40ab))
+* **lib:** show every entry of a table with a gap in view ([#305](https://github.com/fino-run/taro/issues/305)) ([d75f9c7](https://github.com/fino-run/taro/commit/d75f9c7fc68b5bc1328310bfb2b043dfcb8a5dd8))
+* **reader:** skip a byte order mark at the start of a file ([#313](https://github.com/fino-run/taro/issues/313)) ([8635f7f](https://github.com/fino-run/taro/commit/8635f7faccd7023b1e720e9d6657c7cec4cd820c))
+* **test:** report a case without a match in test --auto ([#336](https://github.com/fino-run/taro/issues/336)) ([3a70cf0](https://github.com/fino-run/taro/commit/3a70cf0b1be3b927bbb0f8474b63330b85ef0115))
+* **test:** report a test that waits in a yield that nothing resumes ([#347](https://github.com/fino-run/taro/issues/347)) ([d1d6609](https://github.com/fino-run/taro/commit/d1d660909c8509ae1777e9734d17111029ceebe9))
+
 ## [0.3.0](https://github.com/fino-run/taro/compare/v0.2.0...v0.3.0) (2027-01-01)
 
 
