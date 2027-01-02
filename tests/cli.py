@@ -812,13 +812,6 @@ for line in sys.stdin:
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.lune("out/main").stdout, "1\n")
 
-    def test_check_finds_unsaved_modules(self):
-        self.files({"main.taro": "(print (require :./new))\n"})
-        result = self.taro("check", "--unsaved", "main.taro", input=json.dumps({"new.taro": "1\n"}))
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
-        self.fails(["check", "--unsaved", "main.taro"], "main.taro:1:17: cannot find module ./other",
-                   input=json.dumps({"main.taro": "(print (require :./other))\n"}))
-
     def errors(self, *args):
         """The lines of `taro check` without the warnings for what is not used."""
         result = self.taro("check", *args)
@@ -843,9 +836,12 @@ for line in sys.stdin:
             # A branch that does not lead back.
             "branch/a.taro": module("./b"), "branch/b.taro": module("./c", "./d"), "branch/c.taro": module(),
             "branch/d.taro": module("./a"),
-            # Requires that check does not follow, which Luau does.
+            # Requires that check does not follow, which Luau does: it says less of these.
             "long/x.taro": module("./y"), "long/y.luau": "local x = require [[./x]]\nreturn {}\n",
             "noted/x.taro": module("./y"), "noted/y.luau": 'local x = require --[[why]] ("./x")\nreturn {}\n',
+            # Beside a cycle, a module that exports a value and one that only says export.
+            "value/x.taro": module("./y", "./z"), "value/y.taro": module("./x"), "value/z.luau": "export local v = 1\n",
+            "word/x.taro": module("./y", "./z"), "word/y.taro": module("./x"), "word/z.luau": "-- export helpers\nreturn {}\n",
         })
         for given, lines in [
             ("two/x.taro", ["two/x.taro:1:11: two/x.taro and two/y.taro require each other",
@@ -867,10 +863,12 @@ for line in sys.stdin:
             ("branch", ["branch/a.taro:1:11: branch/a.taro requires branch/b.taro requires branch/d.taro requires branch/a.taro",
                         "branch/b.taro:2:11: branch/b.taro requires branch/d.taro requires branch/a.taro requires branch/b.taro",
                         "branch/d.taro:1:11: branch/d.taro requires branch/a.taro requires branch/b.taro requires branch/d.taro"]),
-            ("long", ["long/x.taro:1:11: long/x.taro and long/y.luau require each other",
-                      "long/y.luau:1:11: long/y.luau and long/x.taro require each other"]),
-            ("noted", ["noted/x.taro:1:11: noted/x.taro and noted/y.luau require each other",
-                       "noted/y.luau:1:11: noted/y.luau and noted/x.taro require each other"]),
+            ("long", ["long/x.taro:1:11: long/x.taro is in a cycle of requires",
+                      "long/y.luau:1:11: long/y.luau is in a cycle of requires"]),
+            ("noted", ["noted/x.taro:1:11: noted/x.taro is in a cycle of requires",
+                       "noted/y.luau:1:11: noted/y.luau is in a cycle of requires"]),
+            *[(name, [f"{name}/x.taro:1:11: {name}/x.taro and {name}/y.taro require each other",
+                      f"{name}/y.taro:1:11: {name}/y.taro and {name}/x.taro require each other"]) for name in ["value", "word"]],
         ]:
             with self.subTest(given=given):
                 self.assertEqual(self.errors(given), (1, lines))
@@ -884,10 +882,14 @@ for line in sys.stdin:
             "kept/a.taro": "(local b (require :./b))\n{:a b}\n",
             "kept/b.luau": 'local c = require("./c")\nexport local v = 1\n',
             "kept/c.luau": 'local a = require("./a")\nreturn { a = a }\n',
+            "noted/a.taro": "(local b (require :./b))\n{:a b}\n",
+            "noted/b.luau": 'local c = require("./c")\nexport --[[why]] local v = 1\n',
+            "noted/c.luau": 'local a = require("./a")\nreturn { a = a }\n',
             # The comma of a name parts the list of Luau too.
             "comma/x.taro": '(local y (require "./a, b"))\n{:a y}\n', "comma/a, b.taro": "(local x (require :./x))\n{:a x}\n",
         })
-        for given, files in [("kept", ["kept/a.taro", "kept/c.luau"]), ("comma", ["comma/a, b.taro", "comma/x.taro"])]:
+        for given, files in [("kept", ["kept/a.taro", "kept/c.luau"]), ("noted", ["noted/a.taro", "noted/c.luau"]),
+                             ("comma", ["comma/a, b.taro", "comma/x.taro"])]:
             with self.subTest(given=given):
                 code, lines = self.errors(given)
                 self.assertEqual(code, 1)
@@ -902,6 +904,13 @@ for line in sys.stdin:
                     "b.taro": "(local c (require :./c))\n{:a c.a}\n", "c.taro": "{:a 1}\n"})
         result = self.taro("check", "a.taro")
         self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_check_finds_unsaved_modules(self):
+        self.files({"main.taro": "(print (require :./new))\n"})
+        result = self.taro("check", "--unsaved", "main.taro", input=json.dumps({"new.taro": "1\n"}))
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.fails(["check", "--unsaved", "main.taro"], "main.taro:1:17: cannot find module ./other",
+                   input=json.dumps({"main.taro": "(print (require :./other))\n"}))
 
     def test_error_in_a_thread_is_as_under_lune(self):
         for thread in ['(t.spawn (fn [] (error "boom")))',

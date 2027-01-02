@@ -2621,23 +2621,20 @@ local function targetOf(file: string): string
 	return if last then name:sub(last + 1) else name
 end
 -- What to say of a cycle of requires that a require in `path` closes. Luau lists its files in
--- order, from the required one to `path`, by where check put them. It leaves out a module that
--- exports values, and a file name can hold the comma that parts the list.
+-- order, from the required one to `path`, by where check put them, and may leave one out. The list
+-- is used only where each step of it is a require that check followed, and the last one is `path`.
 local function cycleAt(path: string, message: string): string
-	local cycle = { path }
+	local cycle, whole = { path }, true
 	for _, name in (message:match("use 'export': (.*)$") or ""):split(", ") do
 		local source = sources[targetOf(name)]
-		table.insert(cycle, if source then source.path else "")
-	end
-	local whole = cycle[#cycle] == path and not table.find(cycle, "")
-	for _, module in modules do
-		if not module.map then
-			for word in module.code:gmatch("%f[%w_]export%s+([%a_]+)") do
-				whole = whole and word == "type"
-			end
+		local to, followed = if source then source.path else "", false
+		for _, edge in edges do
+			followed = followed or (edge.from == cycle[#cycle] and edge.to == to)
 		end
+		whole = whole and followed
+		table.insert(cycle, to)
 	end
-	return if not whole then path .. " is in a cycle of requires"
+	return if not whole or cycle[#cycle] ~= path then path .. " is in a cycle of requires"
 		elseif #cycle == 2 then path .. " requires itself"
 		elseif #cycle == 3 then ("%s and %s require each other"):format(path, cycle[2])
 		else table.concat(cycle, " requires ")
