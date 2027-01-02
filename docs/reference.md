@@ -1126,7 +1126,7 @@ A call that is the last argument keeps every result, so `(g (select 2 ...))` pas
 | `(g (pick-values 2 (f x)))` | `local ... = f(x)`, then `g` is called with those two names |
 | `(g 1 (pick-values 0 (f x)))` | `f(x)` in a `do` block, then `g(1)` |
 
-The value of a multiple binding or `set` can be a call, `...`, or `(values ...)`. As in Luau, only the last expression in `(values ...)` contributes more than one value. Missing values are `nil`; extra values are dropped.
+The value of a multiple binding or `set` can be a call, `...`, or `(values ...)`. As in Luau, only the last expression in `(values ...)` contributes more than one value. A `(values ...)` written as that last expression gives all its values: `(values 0 (values 1 2))` is `(values 0 1 2)`. An empty one there is an error. Missing values are `nil`; extra values are dropped.
 
 `(pick-values n expr)` gives exactly the first `n` values of `expr`, padded with `nil`, where several values count: in tail position, as the value of a multiple binding or `set`, last in `(values ...)`, and as the last argument of a call or the last item of an array. `n` must be a non-negative integer literal. Where one value is wanted, such as an operand or an earlier argument, it gives the first value, or `nil` for `0`; as a statement it runs `expr`. The temporaries take inferred types, so `luau-analyze` still checks the values.
 

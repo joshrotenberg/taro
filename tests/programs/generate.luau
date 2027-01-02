@@ -592,6 +592,13 @@ local function generate(seed: number, checked: boolean?): string
 		local found = functions(PAIR)
 		local text = if #found > 0 and chance(0.6) then call(pick(found), depth)
 			else ("(values %s %s)"):format(expr("number", depth), expr("number", depth))
+		-- values as the last item of values gives all its values (#341).
+		if chance(0.2) then
+			local first, second = expr("number", depth), expr("number", depth)
+			return (pick({
+				"(values %s (values %s))", "(values %s (values (values %s)))",
+			}):format(first, second))
+		end
 		-- values in a branch of if gives every value, also around a call (#297).
 		if chance(0.2) then
 			if not text:find("^%(values") then text = ("(values %s)"):format(text) end

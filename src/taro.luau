@@ -144,6 +144,9 @@ local varargs: Binding = { target = "...", mutable = false }
 -- An Env entry that no symbol can name, present while compiling a loop body in the same function.
 local loopKey = "(loop)"
 local inLoop: Binding = { target = "", mutable = false }
+-- The entry instead of inLoop where a loop body is being compiled as part of an expression, which
+-- break and continue cannot leave.
+local inExpression: Binding = { target = "", mutable = false }
 -- Present while compiling a macro body, where quasiquote is available.
 local macroKey = "(macro)"
 -- Present after a definition with an error that does not say what name it is for.
@@ -300,6 +303,25 @@ function deepSimple(node: Node): boolean
 	return true
 end
 
+-- The calls that a threading form expands to, whose items were not written as they stand.
+local threadCalls: {[Node]: boolean} = setmetatable({}, { __mode = "k" }) :: any
+
+-- (values a (values b c)) is (values a b c): as the last of two or more operands, a written
+-- (values ...) gives all its values. Any other form is given back.
+local function flattened(node: Node): Node
+	while isForm(node, "values") and #node.items > 2 and not threadCalls[node] do
+		local last = node.items[#node.items]
+		if not (isForm(last, "values") and #last.items > 1) then
+			break
+		end
+		local copy = table.clone(node)
+		copy.items = table.move(node.items, 1, #node.items - 1, 1, {})
+		table.move(last.items, 2, #last.items, #node.items, copy.items)
+		node = copy
+	end
+	return node
+end
+
 -- Whether `node`, as the one operand of values, can give other than one value: a call, "...", or
 -- a form that gives several.
 -- `expand` gives the form that a threading form stands for, which is judged in its place.
@@ -350,6 +372,7 @@ end
 -- where it gives several values. Those follow the earlier ones only where it runs as statements.
 -- Nil for any other form.
 local function lastNilSafe(node: Node, expand: (Node) -> Node): Node?
+	node = flattened(node)
 	if not isForm(node, "values") or #node.items < 3 then
 		return nil
 	end
@@ -1959,7 +1982,9 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		if last then
 			table.insert(call, value)
 		end
-		return { kind = "list", items = call, value = "", line = step.line, column = step.column }
+		local expanded: Node = { kind = "list", items = call, value = "", line = step.line, column = step.column }
+		threadCalls[expanded] = true
+		return expanded
 	end
 
 	-- Expand (-> x (f a) g) into (g (f x a)), and (->> x (f a) g) into (g (f a x)).
@@ -2645,7 +2670,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	-- go first.
 	local function pickCall(node: Node, env: Env): string
 		local scope = table.clone(env)
-		scope[loopKey] = nil
+		scope[loopKey] = scope[loopKey] and inExpression
 		return mark(node) .. immediate(withPrelude(capture(function()
 			return statement(pickForm(node, false), scope, true)
 		end)), env)
@@ -2674,7 +2699,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			and node.items[2] and node.items[2].kind == "vector" and node.items[2].items[1]
 			and node.items[2].items[1].kind == "list" then
 			local scope = table.clone(env)
-			scope[loopKey] = nil
+			scope[loopKey] = scope[loopKey] and inExpression
 			local code, value = comprehension(node, scope)
 			table.insert(hoist, code)
 			return mark(node) .. value
@@ -2695,7 +2720,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			return pickCall(node, env)
 		end
 		local scope = table.clone(env)
-		scope[loopKey] = nil
+		scope[loopKey] = scope[loopKey] and inExpression
 		local run = table.clone(node)
 		run.items = { rename(node.items[1], "do"), node.items[3] }
 		table.insert(buffer, statement(run, scope, false))
@@ -2707,6 +2732,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 	-- them. With it, an if or when with values in a branch runs as statements, which assign a
 	-- temporary for each.
 	function multiValue(node: Node, env: Env, wanted: (number | Node)?): string
+		node = flattened(node)
 		local inner = if wanted then throughTemporaries(node, threaded) else nil
 		local buffer = hoist
 		if wanted and buffer and inner then
@@ -2729,7 +2755,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				end
 				local targets = table.concat(names, ", ")
 				local scope = table.clone(env)
-				scope[loopKey] = nil -- as for any statement form in an expression
+				scope[loopKey] = scope[loopKey] and inExpression -- as for any statement form in an expression
 				local prelude, code = capture(function()
 					return statement(inner, scope, targets)
 				end)
@@ -3999,7 +4025,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end
 			local targets = table.concat(names, ", ")
 			local formEnv = table.clone(bodyEnv)
-			formEnv[loopKey] = nil -- as for any statement form in an expression
+			formEnv[loopKey] = formEnv[loopKey] and inExpression -- as for any statement form in an expression
 			local prelude, code = capture(function()
 				return statement(form, formEnv, targets)
 			end)
@@ -4347,6 +4373,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 			end
 			return code
 		end
+		node = flattened(node)
 		local op = if node.kind == "list" and node.items[1] and node.items[1].kind == "symbol" then node.items[1].value else ""
 		local declared = if op == "fn" then fnName(node) else nil
 		if tail == true and not givesBranch[op] then
@@ -4481,6 +4508,8 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 				fail(node, "(" .. op .. ") takes no arguments")
 			elseif not env[loopKey] then
 				fail(node, "(" .. op .. ") must be inside a while, for or each body in the same function")
+			elseif env[loopKey] == inExpression then
+				fail(node, "(" .. op .. ") must be a statement, not part of an expression")
 			end
 			return op
 		elseif op == "for" then
@@ -4721,7 +4750,7 @@ local function compileRaw(source: string, filename: string?, options: Options?,
 		local function hoisted(): string
 			-- break and continue still cannot reach an outer loop from an expression.
 			local scope = table.clone(env)
-			scope[loopKey] = nil
+			scope[loopKey] = scope[loopKey] and inExpression
 			local buffer = hoist
 			local target = temporary()
 			local prelude, code = capture(function()

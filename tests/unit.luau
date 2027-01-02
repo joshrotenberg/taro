@@ -406,7 +406,7 @@ check("(var n 0) (while true (case n 0 (set n 1) 1 (do (set n 2) (continue)) _ (
 check("(var n 0) (for [i 1 3] (let [m (* i 2)] (when (= m 4) (break)) (set n m))) n", 2)
 rejects("(break)", "(break) must be inside a while, for or each body")
 rejects("(while true (fn [] (continue)))", "(continue) must be inside a while, for or each body")
-rejects("(while true (print (do (break))))", "(break) must be inside")
+rejects("(while true (print (do (break))))", "(break) must be a statement")
 rejects("(while true (local x (if (= 1 1) (break) 1)))", "(break) must be a statement")
 rejects("(while true (break) (print 1))", "unreachable form after (break)")
 rejects("(while true (continue 1))", "(continue) takes no arguments")
@@ -649,7 +649,7 @@ check(three .. "(let [t {:a (pick-values 2 (f))}] t.a)", 1)
 count(three .. "(fn g [c] (if c (pick-values 2 (f)) 0)) (g true)", 2)
 check(three .. "(and true (select :# (pick-values 2 (f))))", 2)
 check(three .. "(fn g [x] (case x (where y (= 2 (select :# (pick-values 2 (f)))) (= 0 (select :# (pick-values 0 (f))))) y)) (g 7)", 7)
-rejects("(while true (print (pick-values 0 (do (break)))))", "(break) must be inside")
+rejects("(while true (print (pick-values 0 (do (break)))))", "(break) must be a statement")
 emits(three .. "(fn g [] (pick-values 1 (f)))", "return (f())")
 emits(three .. "(print (pick-values 1 (f)))", "print((f()))")
 rejects("(pick-values -1 (f))", "pick-values expects a non-negative integer literal and an expression")
@@ -756,6 +756,114 @@ gives("(local (a b) (accumulate [(a b) (values 1 2) _ v (ipairs [1 2])] (values 
 	"1 nil")
 gives("(local (a b c) (accumulate [(a b c) (values 1 2 3) _ _v (ipairs [1 2])] (values b (-?> a pair)))) (values a b c)",
 	"1 2 2")
+
+-- As the last of two or more operands, a written (values ...) gives all its values, at any depth
+-- (#341)
+do
+	local functions = "(fn pair [x] (values x 2)) (fn show [...] (.. (select :# ...) \":\" (table.concat [...] \" \"))) "
+	local function gives(value, expected)
+		for _, source in {
+			"((fn [f] (show (f 8 9))) (fn [...] " .. value .. "))",
+			"((fn [f] (show (f 8 9))) (fn [...] (if true " .. value .. " 1)))",
+			"((fn [f] (show (f 8 9))) (fn [...] (case 1 1 " .. value .. " _ 2)))",
+			"((fn [f] (f 8 9)) (fn [...] (show " .. value .. ")))",
+			"((fn [f] (f 8 9)) (fn [...] (show (table.unpack [" .. value .. "]))))",
+		} do
+			check(functions .. source, expected)
+		end
+	end
+	gives("(values 0 (values 1 (values 2 3)))", "4:0 1 2 3")
+	gives("(values 0 (values 1))", "2:0 1")
+	gives("(values 0 (values (pair 1)))", "3:0 1 2")
+	gives("(values 0 (values ...))", "3:0 8 9")
+	-- Several names and targets, and each operand once and in order
+	check(functions .. "(local (a b c) (values 0 (values (pair 1)))) (show a b c)", "3:0 1 2")
+	check(functions .. "(let [(a b c) (values 0 (values 1 (values 2)))] (show a b c))", "3:0 1 2")
+	check(functions .. "(var a 9) (var b 9) (var c 9) (set (a b c) (values 0 (values 1))) (show a b c)", "3:0 1")
+	check(functions .. "(var seen \"\") (fn t [x] (set seen (.. seen x)) x) "
+		.. "(show (values (t 1) (values (t 2) (values (t 3))))) seen", "123")
+	check(functions .. "(var x 1) (show (values x (values (do (set x 2) x) (values (do (set x 3) x)))))", "3:1 2 3")
+	-- A nil-safe thread that is then the last operand runs its steps as statements.
+	for _, source in {
+		"(fn f [] (values 0 (values (-?> 1 (values :ready))))) (show (f))",
+		"(local (a b c) (values 0 (values (-?> 1 (values :ready))))) (show a b c)",
+		"(var a 9) (var b 9) (var c 9) (set (a b c) (values 0 (values (-?> 1 (values :ready))))) (show a b c)",
+		"(local (a b c) (accumulate [(a b c) (values 9 9 9) _ _v (ipairs [1])] (values 0 (values (-?> 1 (values :ready)))))) (show a b c)",
+	} do
+		check(functions .. source, "3:0 1 ready")
+	end
+	check(functions .. "(fn f [] (values 0 (values 1 (-?> 1 (values :ready))))) (show (f))", "4:0 1 1 ready")
+	-- A set that takes temporaries for it keeps them in a do block.
+	local many: {string} = {}
+	for i = 1, 70 do
+		table.insert(many, "(set (a b c) (values 0 (values (-?> 1 (values :ready)))))")
+	end
+	check(functions .. "(var a 9) (var b 9) (var c 9) " .. table.concat(many, " ") .. " (show a b c)", "3:0 1 ready")
+	-- Before another item, (values ...) is what it was.
+	rejects("(print (values (values 1 2) 3))", "values with other than one value")
+	rejects("(print (+ (values (values 1 2)) 1))", "values with other than one value")
+	-- So are a (values ...) with one operand, an empty one and a thread that ends in one.
+	for _, source in {
+		"(print (values (values 1 2)))",
+		"(print (values 0 (values)))",
+		"(fn f [] (values 0 (values)))",
+		"(local (a b) (values 0 (values (values))))",
+		"(print (values 0 (values 1 (values))))",
+		"(values 3 (values)) (print 7)",
+		"(values 3 (values 4)) (print 7)",
+		"(print (values :ok (-> 1 (values :ready))))",
+		"(local (a b c) (values :ok (-> 1 (values :ready))))",
+		-- The call that a thread expands to, though a values is then its last operand.
+		"(fn f [] (->> (values 1 2) (values 0)))",
+		"(fn f [] (-> 0 (values (values 1 2))))",
+		"(local (a b c) (-?>> (values 1 2) (values 0)))",
+		"(fn f [] (-?> 1 (->> (values (values 1 2)))))",
+	} do
+		rejects(source, "values with other than one value")
+	end
+end
+
+-- What reviews of #341 found: each is as it is without the joining.
+do
+	local pair = "(fn pair [] -> (values number number) (values 1 2)) "
+	for _, source in {
+		pair .. "(fn f [q: boolean] -> number (if q (-> (values 1 (values))) (pair)))",
+		pair .. "(fn f [q: boolean] -> number (if q (values 3 (values)) (pair)))",
+		"(print (-> 1 (values (values 2 3))))",
+		"(local (a b c) (-> 1 (values (values 2 3))))",
+		"(print (values 0 (-?> 1 (values (values 2 3)))))",
+		"(fn n [...] (select :# ... (values (values))))",
+	} do
+		rejects(source, "values with other than one value")
+	end
+	rejects("(values 3 (values)) (print 7)", "values with other than one value")
+	reports("(fn f [] (if missing (values 3 (-> 0 ())) 1))", { "1:14: unknown name missing", "1:38: empty threading step" })
+	rejects("(local (a b) (if true (continue) 1))", "(continue) must be a statement")
+	rejects("(for [i 1 2] (fn f [] (local (a b) (if true (break) 1))))", "(break) must be a statement")
+	check("(comment (values 1 (-> 0 ()))) 7", 7)
+	rejects("(local x: (values number (-> 0 ())) 1)", "a type pack (values ...) is only allowed as a result type")
+end
+
+-- break and continue in a value inside a loop say what to change (#342)
+for _, word in { "break", "continue" } do
+	local leave = "(" .. word .. ")"
+	local statement = leave .. " must be a statement, not part of an expression"
+	local outside = leave .. " must be inside a while, for or each body in the same function"
+	for _, form in {
+		"(local (a b) (if true VALUE (values 1 2)))",
+		"(let [(a b) (if true (values 1 2) VALUE)] a)",
+		"(var a 0) (var b 0) (set (a b) (if true VALUE (values 1 2)))",
+		"(var a 0) (var b 0) (set (a b) (case 1 1 VALUE _ 2))",
+		"(local (a b) (-?> 1 (values (case 1 1 VALUE _ 2))))",
+		"(local a (case 1 1 VALUE _ 2))",
+		"(print (case 1 1 VALUE _ 2))",
+	} do
+		local value = form:gsub("VALUE", leave)
+		rejects("(for [i 1 2] " .. value .. ")", statement)
+		rejects(value, outside)
+		rejects("(for [i 1 2] (fn f [] " .. value .. "))", outside)
+	end
+end
 
 -- A set of several targets that takes temporaries keeps them in a do block, so that they do not
 -- add up to Luau's limit of 200 locals
