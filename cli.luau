@@ -455,8 +455,9 @@ end
 local chunkFiles: {[string]: string} = {}
 
 -- Luau cuts `[string "name"]` to 255 bytes, which leaves 244 for the name, and locateError does
--- not know a cut one. A longer name gets a short one here, which ends as the path does: a
--- traceback and an error in a thread show it as it is.
+-- not know a cut one. A longer name gets a short one here, with the end of the path: a traceback
+-- and an error in a thread show it as it is. The number at its end tells two apart, and from a
+-- path: no .taro file has such a name.
 local shortened = 0
 local function chunkName(name: string): string
 	if #name <= 244 then
@@ -465,7 +466,7 @@ local function chunkName(name: string): string
 	shortened += 1
 	local tail = name:sub(-200)
 	-- From a folder on, or at least from the start of a character.
-	local short = ("...%d%s"):format(shortened, tail:match("/.*$") or (tail:gsub("^[\128-\191]+", "")))
+	local short = ("...%s#%d"):format(tail:match("/.*$") or (tail:gsub("^[\128-\191]+", "")), shortened)
 	chunkFiles[short] = chunkFiles[name] or name
 	return short
 end

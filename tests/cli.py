@@ -1319,6 +1319,7 @@ class CliTests(unittest.TestCase):
         self.write("a_test.taro", head + "(deftest leaves (t.wait 0.1) (process.exit 3))\n")
         result = self.taro("test")
         self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 3))
+
     # Folders that make a path of more than 300 bytes, each short enough for a file system.
     DEEP = "/".join(["d" * 60] * 5)
 
@@ -1343,7 +1344,7 @@ class CliTests(unittest.TestCase):
         self.assertIn(f"{path}:3:37: caught", lines)
         # A traceback has the lines of the Luau, as for any file, after a name that ends as the path does.
         self.assertEqual(short[0], '[string "short.taro"]:3 function deep')
-        self.assertRegex(lines[0], r'^\[string "\.\.\.1/[d/]*/main\.taro"\]:3 function deep$')
+        self.assertRegex(lines[0], r'^\[string "\.\.\./[d/]*/main\.taro#1"\]:3 function deep$')
         for name, error in [("uses", "dep.taro:1:1: in dep"), ("uses_luau", "plain.luau:2: in luau")]:
             with self.subTest(required=name):
                 self.assertEqual(self.taro(f"{self.DEEP}/{name}.taro").stderr, f"{self.DEEP}/{error}\n")
